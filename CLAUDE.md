@@ -45,6 +45,22 @@ Daily maintenance job (result-date refresh, EOD archiving) is `daily_tasks.py`, 
 
 There is no lint or test-suite command configured (no pytest/unittest in the repo). `test_logic_live.py` is a standalone manual script that hits live `yfinance` data to sanity-check ATH/RS logic — run it directly with `python test_logic_live.py`, not via a test runner.
 
+## Development and deployment workflow
+
+The agreed flow. Follow it every time.
+
+1. **Claude edits in a cloud container**, never on the user's computer. The clone there is temporary and disappears when the session ends, so work only counts once it is pushed.
+2. **Claude commits and pushes to the `claude/init-d9y786` branch** of `github.com/jadejaharsh30-tech/StockTrackerApp`. Never to `main` unless the user explicitly asks in that conversation.
+3. **The user tests locally** from their own clone: `git fetch origin` → `git checkout claude/init-d9y786` → `git pull` → `python app.py` → `http://127.0.0.1:5000`. Their local databases stay put, because no commit changes the tracked `.db` files.
+4. **The user reports back, Claude fixes**, repeat until it's right.
+5. **Merge to `main`** once the user is happy, via a GitHub pull request the user merges or by asking Claude to merge.
+6. **Deploy:** on PythonAnywhere, `git pull origin main`, then **Reload** on the Web tab. Nothing changes live until the reload.
+7. **After a merge, restart the branch from `main`** (`git checkout -B claude/init-d9y786 origin/main`) before new work, so old merged history isn't re-proposed.
+
+Two rules that protect the live data:
+- **Never commit a `.db` file.** `tracker.db`, `ath_tracker.db` and `widget_cache.db` are tracked in git (last changed in March 2026). A commit that changed one would overwrite the user's databases on their next pull, locally and on PythonAnywhere. Don't untrack them casually either: a commit that *deletes* a tracked file deletes it from the working folder on pull, which would wipe the live database.
+- Before telling the user to pull on PythonAnywhere, check `git log <last deployed>..origin/main -- '*.db'` and `requirements.txt` changes, and say whether a `pip install` is needed.
+
 ## Database
 
 SQLite, default file `tracker.db` in the repo root. `DATABASE_PATH` is honoured by only **four** modules — `app.py`, `daily_tasks.py`, `ath_scanner.py`, `scanner_status.py`. `scanner_engine.py`, `market_stats.py`, `alerts_manager.py`, and `fundamental_analysis.py` hardcode a path next to their own file, and `data_manager.py`/`sector_analytics.py` take `db_path` from the caller. **Setting `DATABASE_PATH` therefore splits the app across two databases** rather than relocating it — treat it as effectively unsupported unless you fix the stragglers first. All connections open with `PRAGMA journal_mode=WAL` to allow concurrent reads/writes. There is no ORM — every module runs raw SQL via `sqlite3` (`conn.row_factory = sqlite3.Row`).
