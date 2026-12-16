@@ -852,7 +852,7 @@ Do it on a **full-history** stock during **live market hours**. A short listing
 anchors on its own first bar, where a one-bar difference moves everything, and a
 post-market run cannot distinguish a window error from a stale after-hours bar.
 
-## 8. Turtle Live: Live ATH Scanner and Exit Radar (in progress)
+## 8. Turtle Live: Live ATH Scanner and Exit Radar (phase 4 to come)
 
 A team-facing module inspired by a colleague's Streamlit app
 (`ath-screener-turtlewealth.streamlit.app`), built into this app rather than
@@ -993,31 +993,64 @@ the old link 404s. The scheduler key rotates the same way.
 **Still to do at the end of the build:** the GitHub Actions workflow file and
 setup steps (scheduler key as a repository secret; cron in UTC: `45 3`,
 `*/15 4-9` and `0,15,30,45 10` on weekdays for 09:15–16:15 IST, `0 3 * * 1-5`
-for 08:30).
+for 08:30, and `15 11 * * 1-5` for the Exit Radar's 16:45).
 
-### 8.5 Exit Radar (Phase 3)
-- Fund holdings only, one table per fund (WM, GM, PM). Each check scores **1 when
-  healthy, 0 when flagged**; total ascending (weakest first), **no tie-breaks**,
-  every column sortable.
-- Scored checks, all on daily candles, refreshed once a day after the close:
-  1. **Qtr profit not at ATH**: latest quarter below its all-time-high quarter,
-     from `profit_history` (the profit API). May later change to a YoY or
-     sequential dip if it flags too many stocks.
-  2. **Supertrend (15, 4) negative**: TradingView's `ta.supertrend` exactly: ATR is
-     Wilder's moving average of true range, bands on hl2, ratcheting.
-  3. **Close below swing low**: latest **confirmed** pivot low of TradingView's
-     ZigZag (`TradingView/ZigZag/9` library), deviation 5%, pivot legs 9 (= 4 bars
-     each side, so a swing low confirms 4 sessions late). Projected pivots ignored.
-- **RS** is shown (red below 100), not scored; same calculation as the scanners,
-  computed for every fund stock.
-- ETFs are rated on Supertrend and swing low only; cash is listed, not rated.
-- Prices unadjusted (user's TradingView ADJ is off).
-- **Exactness:** before shipping, check the Python versions bar by bar against
-  TradingView's own output via the TradingView connector, on the fund stocks.
-  Remaining differences come from data (yfinance vs TradingView's NSE feed).
-- **Overrides** (logged-in only): the Supertrend rating and the Swing Low value can
-  be overwritten. An override holds until the computed value changes, then
-  reverts and is highlighted for re-check; each records its date.
+### 8.5 Exit Radar (Phase 3, done)
+Page `/live/radar` (Research → 🎯 Exit Radar, and a tab next to the Live
+Scanner); read-only at `/live/s/<token>/radar` with the same token.
+
+**Checks.** Each scores 1 when shown to be healthy and 0 otherwise (no data
+counts as 0, so a data gap rises to the top rather than hiding):
+1. **Qtr profit**: the latest quarter is the highest in `profit_history`
+   (`profit_scanner`'s `profit_qtr_ath`). Stocks only.
+2. **Supertrend (15, 4)** positive: `ta.supertrend(4, 15)` on daily candles.
+3. **Swing low**: close at or above the latest *confirmed* pivot low of
+   `TradingView/ZigZag/9` (deviation 5%, pivot legs 9, so 4 bars each side; the
+   low confirms 4 sessions late). Projected pivots are not used.
+
+ETFs are rated on 2 and 3 only (score out of 2) and are listed after the stocks
+in each fund's table; cash is listed, not rated. RS is the scanners'
+`calculate_rs_outperformance` against `^CRSLDX`, shown (red below 100), never
+scored; if the index can't be fetched the refresh still completes with RS
+blank (no substitute index). Prices are Yahoo's, unadjusted, matching the
+user's TradingView charts with ADJ off.
+
+**Exactness.** `turtle_live/indicators.py` is a bar-for-bar port, Pine's na
+semantics included (Supertrend's warm-up and ratcheting bands; the library's
+pivot rule: the bars after a pivot may equal it, the bars before must be
+strictly beyond it, highs are checked before lows on each bar, and a more
+extreme pivot in the same direction moves the last pivot instead of adding
+one). The library's source isn't readable through the connector, so it was
+checked empirically: TradingView ran the real library on LENSKART (whole
+history, 275 bars) and SKYGOLD (last 250 bars), and the port matched every
+bar's swing low, swing high, Supertrend value and direction.
+`test_radar_matches_tradingview.py` holds that data. With Yahoo's prices,
+differences can only come from the data; 2 years of history (about 495 bars)
+is plenty, since the values settle within about 150 bars of the start. On 16
+Dec 2026 TradingView flagged 13 holdings Supertrend-negative and 3 below their
+swing low (EMCURE, ENTERO, KTKBANK); Yahoo can't be reached from Claude's
+sandbox, so that comparison is the user's to make locally.
+
+**Readings are per symbol** (`radar_results`), joined to the funds when the
+page is read, so a stock in two funds has one reading and a holdings upload
+shows at once. Uploading holdings also starts a refresh.
+
+**Refresh rhythm.** Due once per weekday after 16:45 IST: the schedule calls
+`/live/cron/radar` (skipped within 30 minutes of the last refresh unless
+`?force=1`), and a viewer starts it if no refresh has started since the latest
+16:45. Today's candle counts only after 16:00; before that the readings are
+for the previous session. Same run lifecycle as the live scan (claimed in
+`BEGIN IMMEDIATE`, published with the override reverts in one transaction,
+skipped while an EOD scan or profit refresh runs, failed attempts keep the
+previous readings), with Refresh now for logged-in users.
+
+**Overrides** (`radar_overrides`, logged in, click the cell): the Supertrend
+rating (Positive/Negative) or the swing-low price, recorded with the date, the
+user and the computed value at the time (`basis`). It applies wherever the
+stock is held. When a refresh computes a different value than `basis` (the
+rating flips, or a new swing low confirms) the override is dropped
+(`status = 'reverted'`) and the cell is outlined for a re-check until someone
+dismisses it. The public page hides who set an override.
 
 ### 8.6 Stock data card (Phase 4)
 - Fundamental Analysis data (yfinance) plus the Turtle 4-pillar grade as the

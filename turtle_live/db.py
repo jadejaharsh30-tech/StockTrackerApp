@@ -74,6 +74,45 @@ CREATE TABLE IF NOT EXISTS live_results (
     data   TEXT NOT NULL,
     PRIMARY KEY (run_id, symbol)
 );
+
+-- Exit Radar: one row per daily refresh, same lifecycle as live_runs.
+CREATE TABLE IF NOT EXISTS radar_runs (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    trigger      TEXT,
+    status       TEXT NOT NULL,   -- 'running' | 'done' | 'failed' | 'skipped'
+    started_at   TEXT NOT NULL,
+    finished_at  TEXT,
+    heartbeat    REAL,
+    message      TEXT,
+    session_date TEXT,            -- latest completed session the prices belong to
+    symbols      INTEGER
+);
+
+-- Computed technicals per symbol (not per fund: a stock held by two funds has
+-- one reading). Scores are derived when the page is read, after overrides.
+CREATE TABLE IF NOT EXISTS radar_results (
+    run_id INTEGER NOT NULL,
+    symbol TEXT NOT NULL,
+    data   TEXT NOT NULL,
+    PRIMARY KEY (run_id, symbol)
+);
+
+-- Hand overrides of the Supertrend rating (value -1 up / 1 down) or the swing
+-- low (a price). `basis` is the computed value when the override was set: once
+-- a refresh computes something else, the override is dropped ('reverted') and
+-- the row stays as a re-check flag until someone dismisses it.
+CREATE TABLE IF NOT EXISTS radar_overrides (
+    symbol      TEXT NOT NULL,
+    field       TEXT NOT NULL,    -- 'supertrend' | 'swing_low'
+    value       REAL NOT NULL,
+    basis       REAL,
+    set_at      TEXT NOT NULL,
+    set_by      TEXT,
+    status      TEXT NOT NULL DEFAULT 'active',   -- 'active' | 'reverted'
+    reverted_at TEXT,
+    new_basis   REAL,
+    PRIMARY KEY (symbol, field)
+);
 """
 
 # The uploaded F&O list is the single source of truth for profit_tracker's

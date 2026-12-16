@@ -26,4 +26,12 @@
         --fund-gm: #86efac;
         --fund-pm: #e2e8f0;
     }
+    .live-tabs { display: flex; gap: 4px; flex-wrap: wrap; margin: 0 0 14px;
+                 border-bottom: 1px solid var(--border-color); }
+    .live-tabs a { padding: 7px 14px; border-radius: 8px 8px 0 0; text-decoration: none;
+                   color: var(--text-muted); font-weight: 600; font-size: 0.9rem;
+                   border: 1px solid transparent; border-bottom: none; margin-bottom: -1px; }
+    .live-tabs a:hover { color: var(--text-color); background: var(--hover-bg); }
+    .live-tabs a.on { color: var(--text-color); background: var(--card-bg);
+                      border-color: var(--border-color); }
 </style>

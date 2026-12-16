@@ -367,6 +367,9 @@ def funds_apply():
         total = save_fund_holdings(conn, funds, data.get('filename'))
     finally:
         conn.close()
+    # New holdings need Exit Radar readings; refresh in the background.
+    from . import radar
+    radar.try_start('lists', force=True)
     return jsonify({'success': True, 'saved': total})
 
 

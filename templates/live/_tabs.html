@@ -1,0 +1,7 @@
+{# Tab bar shared by the Live ATH Scanner and Exit Radar pages (public and logged-in).
+   A div, not <nav>: base.html styles every nav as a glass card. #}
+<div class="live-tabs" role="navigation" aria-label="Turtle Live pages">
+    <a href="{{ tabs.scanner }}" class="{{ 'on' if tab == 'scanner' else '' }}">⚡ Live ATH Scanner</a>
+    <a href="{{ tabs.radar }}" class="{{ 'on' if tab == 'radar' else '' }}">🎯 Exit Radar</a>
+    {% if tabs.lists %}<a href="{{ tabs.lists }}">📋 Fund &amp; F&amp;O Lists</a>{% endif %}
+</div>
