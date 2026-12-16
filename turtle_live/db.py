@@ -44,6 +44,29 @@ CREATE TABLE IF NOT EXISTS list_uploads (
 );
 
 -- Small key/value store: share token, scheduler key, scan owner, job logs.
+-- Fund Review (fund_review.py). The page's own state format, as JSON.
+CREATE TABLE IF NOT EXISTS fund_review_current (
+    fund        TEXT PRIMARY KEY,     -- 'wm' | 'gm' | 'pm'
+    data        TEXT,                 -- what the page shows now; NULL until the first sync or edit
+    version     INTEGER NOT NULL DEFAULT 0,   -- +1 on every write, so an edit can't undo a sync it didn't see
+    updated_at  TEXT,                 -- IST
+    synced_at   TEXT,                 -- last successful sheet sync, IST
+    sync_error  TEXT                  -- why the last sync failed; cleared by a successful one
+);
+
+-- The ledger: all three funds at a date, saved by the job, by hand or imported.
+CREATE TABLE IF NOT EXISTS fund_review_snapshots (
+    id        INTEGER PRIMARY KEY AUTOINCREMENT,
+    as_of     TEXT NOT NULL,          -- the date it stands for (can be backdated)
+    kind      TEXT NOT NULL,          -- 'Weekly' | 'Monthly'
+    data      TEXT NOT NULL,          -- {"wm": state|null, "gm": ..., "pm": ...}
+    source    TEXT NOT NULL,          -- 'auto' | 'manual' | 'import'
+    saved_at  TEXT NOT NULL,          -- IST
+    saved_by  TEXT,
+    note      TEXT,
+    UNIQUE (as_of, kind)
+);
+
 CREATE TABLE IF NOT EXISTS live_settings (
     key   TEXT PRIMARY KEY,
     value TEXT

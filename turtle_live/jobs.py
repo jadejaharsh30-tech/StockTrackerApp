@@ -28,7 +28,7 @@ import logging
 import threading
 from datetime import time as dtime
 
-from . import baselines, card, clock, engine, radar
+from . import baselines, card, clock, engine, fund_review, radar
 from .db import get_db
 from .settings import get_json, owner_user_id, set_json
 
@@ -56,8 +56,13 @@ def tick(trigger='schedule'):
         profit = profit_due(conn, now)
         morning = morning_due(conn, now)
         cards_due = bool(card.due_symbols(conn))
+        funds_due = fund_review.auto_due(conn, now)
     finally:
         conn.close()
+
+    if funds_due:
+        # Google Sheets only; reads nothing the other jobs write, so it never waits on them.
+        out['funds'] = 'started' if fund_review.start_auto(trigger) else 'busy'
 
     if profit:
         started = start_profit_job(trigger)
@@ -235,6 +240,7 @@ def running(conn):
         'profit': {'running': _profit_lock.locked(),
                    'message': profit.get('note') if profit.get('status') == 'running' else None},
         'cards': {'running': bool(t and t.is_alive()) or card._build_lock.locked(), 'message': None},
+        'funds': {'running': fund_review._sync_lock.locked(), 'message': None},
     }
 
 

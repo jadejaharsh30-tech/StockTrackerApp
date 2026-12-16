@@ -60,7 +60,7 @@ Within `tracker.db`, table creation is itself scattered across `init_base_tables
 The nav bar (`templates/base.html`) groups every workflow below into three menus plus auth:
 
 - **Research**: ⚡ Live ATH Scanner (replaced the Turtle Dashboard), 🎯 Exit Radar, 🔎 Stock Detail, Sector Analytics, Fundamental Analysis, Deep Analytics (Sector), News Feed, Results Calendar
-- **Portfolio**: Portfolio, Watchlist, Profit Manager, Trade History, Performance, PMS Review
+- **Portfolio** (My Wealth): Portfolio, Watchlist, Profit Manager, Trade History, Performance, 📊 Fund Review (§8.8; replaced PMS Review)
 - **Trading Tools**: GO List (Breakouts), ATH Scanner, Price Alerts
 
 `/` itself is not a page — it just redirects to `/login`. The home page after login is `/dashboard`.
@@ -148,8 +148,8 @@ Replaced by the **Live ATH Scanner** (§8.4). `/dashboard/turtle` and the legacy
 ### 4.11 Deep Analytics (`/analytics`)
 A distinct, on-request, user-scoped alternative to 4.9/4.10: builds a universe from the user's `watchlist` + `profit_tracker` + `holdings` (capped to 20 symbols), scores each fresh via `get_stock_fundamentals()` (no DB caching of the aggregate), and aggregates sector scores in-memory via `analytics_engine.calculate_sector_scores()` — a third, independent reimplementation of "sector aggregation," parallel to but not sharing code with `SectorAnalytics.compute_sector_scores()`. Advances/declines "breadth" here is currently **hardcoded** (`{'advances': 1250, 'declines': 850}`), and `calculate_portfolio_metrics()` is an explicit stub returning fixed placeholder values.
 
-### 4.12 PMS Fund Review
-`/fund-review` renders a mostly client-side tool (`static/js/fund_review.js`) tracking two named funds' weekly relative-strength/price tables against Nifty. The backend only provides two things: `/api/fund-review/fetch-prices` (batch `yfinance` lookup to auto-fill a price cell for a given date, not persisted) and `/api/fund-review/snapshots` (CRUD on `fund_snapshots`, keyed `(user_id, fund, review_date, period)`). A "snapshot" is a full immutable JSON blob of the entire review state at that moment — there's no server-side diffing; the "Trends" tab fetches ≥2 snapshots and charts them client-side.
+### 4.12 PMS Fund Review (retired)
+The old `/fund-review` tool (two funds' weekly RS/price tables typed in by hand, snapshots in `fund_snapshots`) was retired at the user's request; the user never used it. `/fund-review` now redirects to **Fund Review** (§8.8), its routes, template and `static/` files are gone, and the `fund_snapshots` table is left in the database untouched.
 
 ### 4.13 Price Alerts
 `/alerts` creates rows (`symbol`, `target_price`, `condition` = `'ABOVE'`/`'BELOW'`) via `alerts_manager.create_alert()`. Critically, **alerts are only ever evaluated on page load of `/alerts` itself** — `check_alerts()` (per-symbol uncached `yfinance` lookup) is called nowhere else in the codebase: no scheduler, no `daily_tasks.py` hook, no background job. There is no notification mechanism beyond an inline banner shown if you happen to be looking at that page when a threshold is crossed.
@@ -857,7 +857,7 @@ Do it on a **full-history** stock during **live market hours**. A short listing
 anchors on its own first bar, where a one-bar difference moves everything, and a
 post-market run cannot distinguish a window error from a stale after-hours bar.
 
-## 8. Turtle Live: Live ATH Scanner, Exit Radar and Stock Detail
+## 8. Turtle Live: Live ATH Scanner, Exit Radar, Stock Detail and Fund Review
 
 A team-facing module inspired by a colleague's Streamlit app
 (`ath-screener-turtlewealth.streamlit.app`), built into this app rather than
@@ -1206,6 +1206,7 @@ by the next:
 | Morning baselines | weekdays 08:30 – 15:30, once; a run skipped for the EOD lock retries | not after the close: the next morning covers it |
 | Live scan | weekdays 09:15 – 16:15, every 15 min (`engine.try_start('schedule')`) | then the new hits' cards |
 | Stock cards | whenever `card.due_symbols()` is non-empty | catch-up if a run's own build was missed |
+| Fund Review | weekdays from 16:00, once (sheets); Weekly snapshot Fridays, Monthly on the month's last weekday, right after that day's sync | §8.8. Only Google Sheets; never waits on the other jobs. A failed sync retries after 30 min, 3 tries, then the snapshot is saved anyway with a note |
 
 Auto-applying the profit flags means a hand-set `ath_profit` is overwritten the
 next morning wherever the feed has an opinion (symbols with no profit history are
@@ -1247,3 +1248,72 @@ follows `GET /live/api/jobs`, which reports each job running or not, until it
 ends, then reloads); New link, New key, Use mine instead and Remove override need
 a press and hold; moving between tabs keeps the band in place
 (`@view-transition`, where the browser supports it).
+
+### 8.8 Fund Review (`/live/funds`)
+
+The user's own weekly dashboard for the three funds (`index.html`, kept on
+GitHub Pages, data in one browser's localStorage) brought into the app with
+**its look unchanged, by the user's decision**: the page is standalone (no
+`base.html`), its CSS, the three fund slides, the Trends slide and every
+calculation in its script are the original's. `templates/live/fund_review.html`
+was generated from the original file (the CSS and slide markup spliced in
+verbatim; the WM slide became a Jinja macro for all three funds). Code:
+`turtle_live/fund_review.py` (data, sheets, ledger, job) and
+`turtle_live/fund_review_views.py` (routes). Logged in at `/live/funds`
+(My Wealth → 📊 Fund Review, and a tab on the Turtle Live pages); read-only on
+the team link at `/live/s/<token>/funds` (no editing, sync, settings or saving;
+the ledger can be browsed and snapshots loaded).
+
+**Data.** A fund's state is exactly the original's `extractFundState()` shape
+(`{benchmark (PRI), titleDate, title, xirr: {fund_mtd, bench_mtd}, navDates,
+fundNavs, benchNavs, stocks: [...], textEntries}`), so the old page's exported
+ledger imports unchanged and our export loads back into it.
+- `fund_review_current`: one row per fund, what the page shows now, with a
+  `version` bumped on every write.
+- `fund_review_snapshots`: the ledger, one row per `(as_of, kind)` with all
+  three funds; `source` auto / manual / import.
+- `live_settings`: `fund_review_sheets` (the three published-CSV links, only
+  `https://docs.google.com/spreadsheets/...` accepted) and `fund_review_auto`
+  (the job's record).
+
+**Google Sheets.** The server fetches each fund's "Publish to web" CSV link
+(no CORS proxy any more: corsproxy.io used to see the data). `parse_rows()` is a
+line-for-line port of the original's `populateSlideFromExcel()` plus its
+on-screen re-rounding (`formatToOneDecimal`), quirks included: the first column
+whose header matches wins, a bare fraction under 1 is a percentage, unknown
+headers fall back to columns 0/1/3, MTD comes from the first data row only. A
+parity test runs the original page's own code (SheetJS → populate → extract, and
+every rendered total) on the same sheets and compares field by field; it
+matches exactly except the NAV chart's date labels, which keep the sheet's text
+where the old page's Excel library rewrote dates as US m/d/yy. A sync does what
+the old Sync button did: it replaces the stock lists and NAV series, and the
+MTD values the sheet has; PRI, labels and any MTD value the sheet has no column
+for are kept as typed. If the server can't reach Google at all (PythonAnywhere
+allows only listed sites), the page's Sync button reads that sheet in the
+browser and hands the CSV to the server (`/live/funds/api/rows/<fund>`).
+
+**Editing.** Edit Mode on the live slides saves on Lock: labels, PRI (typed in
+Settings, saved as you type) and MTD values always; edited stock lists only if
+no sync rewrote the fund since the page loaded it (`version`), otherwise the
+page shows the sheet's data and says so. Excel upload is read in the browser
+(SheetJS) and parsed by the server like a sheet.
+
+**Ledger** (the user's spec: automatic, plus manual saves, deleting an auto run,
+correcting data and re-saving with backdating). The Ledger has a date box
+(today by default, the loaded snapshot's date when one is loaded; any past
+date) and Save as Weekly / Monthly. Saving a date and kind that exists asks,
+then replaces it in place. Load shows a snapshot on the slides under a banner
+(Back to live); edits to it are kept on screen, marked Unsaved, until saved.
+Deleting the loaded snapshot keeps its data on screen to correct and re-save.
+Import adds the old page's JSON (the most recently saved of a duplicated date
+and kind wins; snapshots already here are kept); Export downloads it.
+
+**Automatic** (§8.7): weekdays from 16:00 IST the sheets are synced once; on
+Fridays a Weekly snapshot, on the month's last weekday a Monthly one, dated that
+day, right after the sync. A snapshot deleted by hand is not recreated (the job
+keeps its own marker), one already saved by hand for that date and kind is
+kept, a missed Friday is still saved over the weekend (3-day window) but older
+ones are never backfilled. If the sync fails, it retries after 30 minutes up to
+3 times and then saves with a note ("Sheet sync failed for GM: saved the last
+synced data"), shown as ⚠️ in the ledger. Settings shows the job's last result
+and a Sync now button.

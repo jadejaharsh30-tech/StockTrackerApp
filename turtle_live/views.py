@@ -6,6 +6,7 @@ Routes for Turtle Live.
   /live/stock/<symbol>       Stock Detail (login, with a search box);
                              /live/s/<token>/stock/<symbol> read-only, no search, and only
                              for stocks whose page the jobs have already built
+  /live/funds                Fund Review (also /live/s/<token>/funds), see fund_review_views.py
   /live/how                  How it works (also /live/s/<token>/how)
   /live/settings             sharing, scheduler key, the automatic jobs and their logs (login)
   /live/api/...              page state, manual runs, settings      (login)
@@ -19,7 +20,7 @@ pauses schedules in a repository with no commits for 60 days).
 from flask import abort, jsonify, redirect, render_template, request, url_for
 from flask_login import current_user, login_required
 
-from . import baselines, bp, card, clock, engine, jobs, radar
+from . import baselines, bp, card, clock, engine, fund_review, jobs, radar
 from .db import ensure_tables, get_db
 from .settings import (CRON_KEY, OWNER, SHARE_TOKEN, get_or_create_secret, get_setting,
                        regenerate_secret, secret_matches, set_setting)
@@ -30,10 +31,11 @@ def _tabs(public, token=None):
     if public:
         return {'scanner': url_for('live.public_scanner', token=token),
                 'radar': url_for('live.public_radar', token=token),
+                'funds': url_for('live.public_fund_review', token=token),
                 'how': url_for('live.public_how', token=token)}
     return {'scanner': url_for('live.scanner'), 'radar': url_for('live.radar_page'),
-            'stock': url_for('live.stock_page'), 'how': url_for('live.how'),
-            'settings': url_for('live.settings_page')}
+            'stock': url_for('live.stock_page'), 'funds': url_for('live.fund_review'),
+            'how': url_for('live.how'), 'settings': url_for('live.settings_page')}
 
 
 def _tick():
@@ -325,6 +327,7 @@ def settings_page():
         info = {
             'jobs': jobs.status(conn),
             'cards': card.storage(conn),
+            'funds': fund_review.status(conn),
             'lists': list_status(conn),
             'schedule': {job: get_setting(conn, f'last_cron_{job}')
                          for job in ('tick', 'scan', 'morning', 'radar', 'profit')},
@@ -366,6 +369,9 @@ def api_job(job):
         ok, msg = jobs.start_profit_job('manual'), 'a profit refresh is already running'
     elif job == 'cards':
         ok, msg = jobs.start_cards(), 'stock pages are already being built'
+    elif job == 'funds':
+        from . import fund_review
+        ok, msg = fund_review.start_auto('manual', force_sync=True), 'a sheet sync is already running'
     else:
         abort(404)
     return jsonify({'success': ok, 'error': None if ok else f'Not started: {msg}.'})

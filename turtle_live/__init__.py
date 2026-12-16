@@ -17,6 +17,6 @@ from flask import Blueprint
 bp = Blueprint('live', __name__, url_prefix='/live')
 
 from .db import ensure_tables  # noqa: E402
-from . import lists, views  # noqa: E402,F401  (register routes on bp)
+from . import lists, views, fund_review_views  # noqa: E402,F401  (register routes on bp)
 
 __all__ = ['bp', 'ensure_tables']

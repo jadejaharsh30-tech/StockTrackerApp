@@ -5,6 +5,7 @@
     <a href="{{ tabs.scanner }}" class="{{ 'on' if tab == 'scanner' else '' }}">⚡ Live ATH Scanner</a>
     <a href="{{ tabs.radar }}" class="{{ 'on' if tab == 'radar' else '' }}">🎯 Exit Radar</a>
     {% if tabs.stock %}<a href="{{ tabs.stock }}" class="{{ 'on' if tab == 'stock' else '' }}">🔎 Stock Detail</a>{% endif %}
+    {% if tabs.funds %}<a href="{{ tabs.funds }}">📊 Fund Review</a>{% endif %}
     <a href="{{ tabs.how }}" class="{{ 'on' if tab == 'how' else '' }}">❓ How it works</a>
     {% if tabs.settings %}<a href="{{ tabs.settings }}" class="{{ 'on' if tab == 'settings' else '' }}">⚙️ Settings</a>{% endif %}
     {% if tabs.stock %}

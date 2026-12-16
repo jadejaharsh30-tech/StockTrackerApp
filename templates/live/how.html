@@ -48,12 +48,18 @@
 <p>The four ATH checks, the radar's checks for a holding, the Fundamental Analysis 4-pillar score out of 100 (Growth 30, Quality 25, Value 20, Technical 25) and charts.
     Built on their own after each scan and radar refresh, kept 15 days.</p>
 
+<h3>📊 Fund Review</h3>
+<p>The weekly WM / GM / PM dashboard, read from the three Google Sheets. A stock's alpha = (return − BSE 500 PRI) × allocation.
+    A Weekly snapshot is saved every Friday and a Monthly one on the month's last weekday{% if not public %}; more can be saved,
+    backdated, replaced or deleted in 📓 Ledger{% endif %}.</p>
+
 <h3>Schedule (IST)</h3>
 <table>
     <tr><td>07:30</td><td>Profit data, then Profit Manager's ATH Profit flags (held for review if many would change)</td></tr>
     <tr><td>08:00</td><td>Exit Radar</td></tr>
     <tr><td>08:30</td><td>ATH baselines raised to the last session's high</td></tr>
     <tr><td>09:15–16:15</td><td>Live scan every 15 min</td></tr>
+    <tr><td>16:00 weekdays</td><td>Fund Review sheets synced; Weekly snapshot on Fridays, Monthly on the month's last weekday</td></tr>
 </table>
 <p>A missed slot runs at the next one. Prices: Yahoo Finance, unadjusted. RS: stock ÷ Nifty 500 (^CRSLDX), 211 sessions. Profit: Profit Manager's feed.</p>
 </div>

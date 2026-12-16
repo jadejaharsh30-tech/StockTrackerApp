@@ -68,6 +68,13 @@
         <tr><td><b>Stock pages</b></td><td>After each scan / radar</td>
             <td>{{ cs.cards }} · {{ '%.1f'|format(cs.bytes / 1048576) }} MB</td>
             <td><button class="edit-btn" data-job="cards">Build now</button></td></tr>
+        {% set fs = info.funds %}{% set fa = fs.auto %}
+        <tr><td><b>Fund Review</b></td><td>Weekdays 16:00 · Weekly Fri · Monthly month-end</td>
+            <td>{% if not fs.links.values()|select|list %}<span class="muted">No sheet links yet</span>
+                {% elif fa.sync %}{{ fa.sync.at[:16] }} · {% if fa.sync.ok %}<span class="ok">synced</span>{% else %}<span class="bad" title="{{ fa.sync.errors.values()|join(' · ') }}">sync failed</span>{% endif %}
+                {% else %}<span class="muted">Not run yet</span>{% endif %}
+                {% if fa.log %}<div class="muted">{% for l in fa.log[:2] %}{{ l.kind }} {{ l.as_of }}: {{ l.outcome }}{{ ' · ' if not loop.last }}{% endfor %}</div>{% endif %}</td>
+            <td><button class="edit-btn" data-job="funds">Sync now</button></td></tr>
     </table>
     <div class="muted" style="font-size: 0.82rem; margin-top: 8px;" id="jobMsg"></div>
 </div>
