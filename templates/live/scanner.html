@@ -35,6 +35,7 @@
                     letter-spacing: 0.02em; border-bottom: 1px solid var(--border-color);
                     cursor: pointer; white-space: nowrap; user-select: none; }
     table.live th.sorted::after { content: attr(data-dir); opacity: 0.7; }
+    table.live th.num { text-align: right; }   /* numeric headers sit over their right-aligned values */
     table.live td { padding: 7px 10px; border-bottom: 1px solid var(--border-color); white-space: nowrap; }
     table.live tr:last-child td { border-bottom: none; }
     table.live tr:hover td { background: var(--hover-bg); }

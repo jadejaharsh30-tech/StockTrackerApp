@@ -7,9 +7,11 @@ that is shown to be healthy scores 1; no data counts as flagged):
   profit      latest quarter's profit is its all-time high (profit_history).
               Stocks only.
   supertrend  ta.supertrend(4, 15) on daily bars is in an uptrend.
-  swing       close is at or above the latest confirmed ZigZag swing low
-              (TradingView/ZigZag/9, 5% deviation, pivot legs 9; projected
-              pivots are not used).
+  swing       close is at or above the latest ZigZag swing low the line has
+              since turned up from (TradingView/ZigZag/9, 5% deviation, pivot
+              legs 9): a low counts once a swing high has formed after it, so
+              the still-open low at the end of the line doesn't count yet, nor
+              do projected pivots.
 
 ETFs are rated on supertrend and swing only; cash is listed, not rated. RS
 against the Nifty 500 is shown (same calculation as the scanners) but never
@@ -44,7 +46,7 @@ from scanner_engine import BATCH_SIZE, _symbol_frame, calculate_rs_outperformanc
 from . import clock
 from .db import db_path, get_db
 from .engine import eod_lock_held
-from .indicators import latest_swing_low, supertrend, zigzag
+from .indicators import supertrend, turned_swing_low, zigzag
 from .lists import FUNDS, get_fund_holdings
 
 logger = logging.getLogger(__name__)
@@ -337,11 +339,17 @@ def compute_symbol(symbol, kind, frame, nifty, profit):
         flipped = next((i for i in range(len(direction) - 1, ST_PERIOD - 1, -1)
                         if direction[i] != direction[i - 1]), None)
         row['st_since'] = dates[flipped] if flipped is not None else None
-    swing = latest_swing_low(zigzag(high, low, ZZ_DEVIATION, ZZ_DEPTH))
+    pivots = zigzag(high, low, ZZ_DEVIATION, ZZ_DEPTH)
+    swing, turn = turned_swing_low(pivots)
     if swing:
         row['swing_low'] = round(swing['price'], 2)
         row['swing_low_date'] = dates[swing['index']]
-        row['swing_low_confirmed'] = dates[swing['confirmed_at']]
+        row['swing_turn_high'] = round(turn['price'], 2)
+        row['swing_turn_date'] = dates[turn['index']]
+    if pivots and not pivots[-1]['is_high']:
+        # The open low at the end of the line: shown for information, not rated.
+        row['swing_low_open'] = round(pivots[-1]['price'], 2)
+        row['swing_low_open_date'] = dates[pivots[-1]['index']]
 
     row.update(rs=None, rs_ath=None, rs_window=None, rs_anchor_date=None)
     if nifty is not None:

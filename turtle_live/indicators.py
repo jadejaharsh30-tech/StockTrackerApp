@@ -125,8 +125,26 @@ def zigzag(high, low, deviation=5.0, depth=9):
 
 
 def latest_swing_low(pivots):
-    """The most recent confirmed pivot low, or None."""
+    """The most recent confirmed pivot low, or None. What TradingView's line shows."""
     for p in reversed(pivots):
         if not p['is_high']:
             return p
     return None
+
+
+def turned_swing_low(pivots):
+    """
+    The swing low the Exit Radar rates against (the user's rule): the latest
+    pivot low the ZigZag has since turned UP from, i.e. one followed by a swing
+    high, which itself needed a >= deviation % rise and its own confirmation.
+
+    The last pivot of the line is still open: a low there can be replaced by a
+    lower one, so it doesn't count yet. Pivots alternate high/low, so the low
+    we want is the last low that isn't the final pivot.
+
+    Returns (low, high_that_confirmed_it); (None, None) if there is none yet.
+    """
+    for i in range(len(pivots) - 2, -1, -1):
+        if not pivots[i]['is_high']:
+            return pivots[i], pivots[i + 1]
+    return None, None

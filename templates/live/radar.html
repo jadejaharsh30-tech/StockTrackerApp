@@ -28,6 +28,19 @@
     table.radar th { text-align: left; padding: 8px 10px; font-size: 0.76rem; text-transform: uppercase;
                      letter-spacing: 0.02em; cursor: pointer; white-space: nowrap; user-select: none; }
     table.radar th.sorted::after { content: attr(data-dir); opacity: 0.8; }
+    /* Fixed column widths so headers sit over their values and every fund's table lines up. */
+    table.radar { table-layout: fixed; min-width: 900px; }
+    table.radar th.num, table.radar td.num { text-align: right; }
+    .fund-tabs { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; }
+    .fund-tab { display: inline-flex; align-items: center; gap: 6px; padding: 7px 14px; border-radius: 999px;
+                border: 1px solid var(--border-color); background: var(--card-bg); color: var(--text-color);
+                font-weight: 700; font-size: 0.88rem; cursor: pointer; }
+    .fund-tab:hover { background: var(--hover-bg); }
+    .fund-tab.on { background: var(--secondary-color); color: var(--white-color); border-color: var(--secondary-color); }
+    .fund-tab .fund-name { font-weight: 500; opacity: 0.8; }
+    .flagcount { min-width: 20px; padding: 0 6px; border-radius: 999px; font-size: 0.76rem; text-align: center;
+                 background: #dcfce7; color: #166534; }
+    .flagcount.some { background: #fee2e2; color: #991b1b; }
     table.radar td { padding: 7px 10px; border-bottom: 1px solid var(--border-color); white-space: nowrap; }
     table.radar tr.group td { background: var(--hover-bg); color: var(--text-muted); font-size: 0.78rem;
                               font-weight: 700; text-transform: uppercase; letter-spacing: 0.03em; padding: 5px 10px; }
@@ -100,9 +113,10 @@
             Manager's data). No data counts as flagged. Stocks only.</li>
         <li><b>Supertrend (15, 4):</b> TradingView's own formula (ATR length 15, factor 4) on daily candles.
             Positive = uptrend.</li>
-        <li><b>Swing low:</b> the latest <i>confirmed</i> swing low of TradingView's Zig Zag (5% deviation, pivot
-            legs 9). A low is confirmed once 4 more sessions have closed without going below it, the same
-            moment TradingView's dashed projected line turns solid; projected pivots are ignored.
+        <li><b>Swing low:</b> from TradingView's Zig Zag (5% deviation, pivot legs 9), the latest swing low
+            the line has since <i>turned up from</i>: a low counts once a swing high (a 5% rise, itself
+            confirmed 4 sessions later) has formed after it. The newest low at the end of the line is still
+            open and doesn't count yet (it shows in the tooltip); projected pivots are ignored.
             Flagged when the close is below it.</li>
         <li>ETFs are rated on Supertrend and swing low only, so they score out of 2. Cash is listed, not rated.</li>
         <li>Prices are Yahoo Finance's, unadjusted, like a TradingView chart with ADJ off. Refreshed every
@@ -171,7 +185,8 @@
         const sl = r.swing_low_eff;
         if (!sl) return chk(false, 'None yet', 'No confirmed swing low in the history yet.');
         const pct = r.swing_pct !== null ? `${r.swing_pct >= 0 ? '+' : ''}${num(r.swing_pct)}%` : '';
-        const tip = r.swing_low_date ? `Swing low of ${fmtDay(r.swing_low_date)}, confirmed ${fmtDay(r.swing_low_confirmed)}. Close is ${pct} from it.` : '';
+        let tip = r.swing_low_date ? `Swing low of ${fmtDay(r.swing_low_date)}, confirmed by the swing high of ${num(r.swing_turn_high)} on ${fmtDay(r.swing_turn_date)}. Close is ${pct} from it.` : '';
+        if (r.swing_low_open) tip += ` Newer low of ${num(r.swing_low_open)} (${fmtDay(r.swing_low_open_date)}) is still open: it counts once a swing high forms after it.`;
         return chk(r.scores.swing === 1, num(sl), tip) + `<span class="lvl">${pct}</span>` + ovMark(r, 'swing_low');
     }
     function scoreCell(r) {
@@ -218,29 +233,44 @@
         </tr>`;
     }
 
+    // One fund at a time, in sub-tabs. The chosen tab is remembered per browser.
+    let activeFund = null;
+    try { activeFund = localStorage.getItem('radarFund'); } catch (e) { /* private mode */ }
+    function showFund(code) {
+        activeFund = code;
+        try { localStorage.setItem('radarFund', code); } catch (e) { /* ignore */ }
+        renderFunds(STATE);
+    }
+    const COL_WIDTHS = ['15%', '10%', '13%', '20%', '22%', '9%', '11%'];
+
     function renderFunds(s) {
         const box = document.getElementById('funds');
         if (!s.funds.some(f => f.rows.length)) {
             box.innerHTML = `<div class="tbl-wrap"><div style="padding: 16px;" class="muted">No fund holdings yet.${IS_PUBLIC ? '' : ' Upload them under Tools → Fund &amp; F&amp;O Lists.'}</div></div>`;
             return;
         }
-        box.innerHTML = s.funds.map(f => {
-            const st = sortState[f.code] || { col: 'total', dir: 1 };
-            const head = COLS.map(([col, label, , kind]) => {
-                const on = st.col === col;
-                return `<th class="${kind === 'n' && col !== 'profit' && col !== 'supertrend' && col !== 'swing' ? 'num' : ''} ${on ? 'sorted' : ''}" data-dir="${on ? (st.dir > 0 ? ' ▲' : ' ▼') : ''}" onclick="sortBy('${f.code}', '${col}')">${label}</th>`;
-            }).join('');
-            const stocks = sorted(f.code, f.rows.filter(r => r.kind === 'stock'));
-            const etfs = sorted(f.code, f.rows.filter(r => r.kind === 'etf'));
-            const cash = f.rows.filter(r => r.kind === 'cash');
-            let body = stocks.map(rowHtml).join('');
-            if (etfs.length) body += `<tr class="group"><td colspan="7">ETFs · rated on Supertrend and swing low</td></tr>` + etfs.map(rowHtml).join('');
-            if (cash.length) body += `<tr class="group"><td colspan="7">Cash</td></tr>` + cash.map(rowHtml).join('');
-            const c = f.counts;
-            return `<div class="fund"><h3>${esc(f.code)} · ${esc(f.name)}</h3>
-                <p class="desc">${c.stocks} stock${c.stocks === 1 ? '' : 's'}${c.etfs ? `, ${c.etfs} ETF${c.etfs > 1 ? 's' : ''}` : ''} · <b>${c.flagged}</b> with at least one flag</p>
-                <div class="tbl-wrap"><table class="radar"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div></div>`;
+        if (!s.funds.some(f => f.code === activeFund)) activeFund = s.funds[0].code;
+        const tabs = s.funds.map(f => `<button class="fund-tab ${f.code === activeFund ? 'on' : ''}" onclick="showFund('${f.code}')">
+                ${esc(f.code)} <span class="fund-name">${esc(f.name)}</span>
+                <span class="flagcount ${f.counts.flagged ? 'some' : ''}" title="Holdings with at least one flag">${f.counts.flagged}</span></button>`).join('');
+        const f = s.funds.find(x => x.code === activeFund);
+        const st = sortState[f.code] || { col: 'total', dir: 1 };
+        const head = COLS.map(([col, label, , kind]) => {
+            const on = st.col === col;
+            const align = ['close', 'total', 'rs'].includes(col) ? 'num' : '';
+            return `<th class="${align} ${on ? 'sorted' : ''}" data-dir="${on ? (st.dir > 0 ? ' ▲' : ' ▼') : ''}" onclick="sortBy('${f.code}', '${col}')">${label}</th>`;
         }).join('');
+        const stocks = sorted(f.code, f.rows.filter(r => r.kind === 'stock'));
+        const etfs = sorted(f.code, f.rows.filter(r => r.kind === 'etf'));
+        const cash = f.rows.filter(r => r.kind === 'cash');
+        let body = stocks.map(rowHtml).join('');
+        if (etfs.length) body += `<tr class="group"><td colspan="7">ETFs · rated on Supertrend and swing low</td></tr>` + etfs.map(rowHtml).join('');
+        if (cash.length) body += `<tr class="group"><td colspan="7">Cash</td></tr>` + cash.map(rowHtml).join('');
+        const c = f.counts;
+        box.innerHTML = `<div class="fund-tabs">${tabs}</div>
+            <div class="fund"><p class="desc"><b>${esc(f.code)} · ${esc(f.name)}</b> · ${c.stocks} stock${c.stocks === 1 ? '' : 's'}${c.etfs ? `, ${c.etfs} ETF${c.etfs > 1 ? 's' : ''}` : ''} · <b>${c.flagged}</b> with at least one flag</p>
+            <div class="tbl-wrap"><table class="radar"><colgroup>${COL_WIDTHS.map(w => `<col style="width: ${w}">`).join('')}</colgroup>
+            <thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div></div>`;
     }
 
     function renderStatus(s) {

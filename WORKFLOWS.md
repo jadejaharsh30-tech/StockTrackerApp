@@ -1004,12 +1004,15 @@ counts as 0, so a data gap rises to the top rather than hiding):
 1. **Qtr profit**: the latest quarter is the highest in `profit_history`
    (`profit_scanner`'s `profit_qtr_ath`). Stocks only.
 2. **Supertrend (15, 4)** positive: `ta.supertrend(4, 15)` on daily candles.
-3. **Swing low**: close at or above the latest *confirmed* pivot low of
-   `TradingView/ZigZag/9` (deviation 5%, pivot legs 9, so 4 bars each side; the
-   low confirms 4 sessions late). Projected pivots are not used.
+3. **Swing low**: close at or above the latest pivot low of
+   `TradingView/ZigZag/9` (deviation 5%, pivot legs 9, so 4 bars each side)
+   that the line has since turned up from (see below). Projected pivots are
+   not used.
 
 ETFs are rated on 2 and 3 only (score out of 2) and are listed after the stocks
-in each fund's table; cash is listed, not rated. RS is the scanners'
+in each fund's table; cash is listed, not rated. The funds sit in sub-tabs
+(WM, GM, PM, each with its flag count), and the chosen tab is remembered per
+browser. RS is the scanners'
 `calculate_rs_outperformance` against `^CRSLDX`, shown (red below 100), never
 scored; if the index can't be fetched the refresh still completes with RS
 blank (no substitute index). Prices are Yahoo's, unadjusted, matching the
@@ -1046,12 +1049,24 @@ reads the previous session's settled close. Same run lifecycle as the live scan
 transaction, skipped while an EOD scan or profit refresh runs, failed attempts
 keep the previous readings), with Refresh now for logged-in users.
 
-**When a swing low is confirmed.** On the day its fourth following session
-closes without trading below it. That is the moment TradingView's projected
-(dashed) leg turns solid. Example checked with the user: AUROPHARMA's 1855.4 low
-of 10 Dec was projected until the 16 Dec close, then confirmed (the four lows
-after it were 1861.2, 1893, 1899.3, 1874.2). Until then the radar keeps the
-previous confirmed low (1547.7).
+**Which swing low is rated (the user's rule, 16 Dec).** Not simply the
+latest pivot low on TradingView's line, but the latest one the line has since
+*turned up from*: a low counts once a swing high (a 5% rise, itself confirmed
+4 sessions later) has formed after it (`indicators.turned_swing_low`). The
+newest low at the end of the line is still open, since it can be replaced by a
+lower one, so it doesn't count yet; the radar's tooltip shows it. Example:
+AUROPHARMA on 16 Dec. TradingView's line ends on the 1855.4 low of 10 Dec
+(confirmed as a pivot at the 16 Dec close), but the radar rates against 1547.7,
+the low before the 1956.4 swing high, until a swing high forms after 1855.4.
+`latest_swing_low` (what TradingView's line shows) is kept for the
+bar-for-bar test.
+
+**Yahoo vs TradingView, checked 16 Dec** on the 16 WM holdings from the user's
+local run: closes, Supertrend directions and swing lows identical; Supertrend
+levels within 0.4% (a few historical Yahoo candles differ slightly, which
+moves the ATR). Fetching values from TradingView instead isn't possible from
+the app: there is no public API, PythonAnywhere's free plan only reaches
+whitelisted hosts, and the unofficial scrapers break TradingView's terms.
 
 **Overrides** (`radar_overrides`, logged in, click the cell): the Supertrend
 rating (Positive/Negative) or the swing-low price, recorded with the date, the
