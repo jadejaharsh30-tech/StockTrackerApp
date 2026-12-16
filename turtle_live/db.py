@@ -113,6 +113,15 @@ CREATE TABLE IF NOT EXISTS radar_overrides (
     new_basis   REAL,
     PRIMARY KEY (symbol, field)
 );
+
+-- Stock detail page: the part of a stock's card that comes from Yahoo (prices,
+-- RS, fundamentals, computed readings), reused for a few minutes. Anything
+-- held in the database is read fresh on every view instead.
+CREATE TABLE IF NOT EXISTS stock_cards (
+    symbol      TEXT PRIMARY KEY,
+    built_epoch REAL NOT NULL,
+    data        TEXT NOT NULL
+);
 """
 
 # The uploaded F&O list is the single source of truth for profit_tracker's

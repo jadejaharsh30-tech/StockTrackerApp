@@ -10,27 +10,31 @@ Routes for the Live ATH Scanner.
   /live/cron/<job>           GitHub Actions schedule: scan|morning|radar (scheduler key)
   /live/radar                Exit Radar (login); /live/s/<token>/radar read-only
   /live/radar/api/...        state, run, override
+  /live/stock/<symbol>       Stock detail (login); /live/s/<token>/stock/<symbol> read-only,
+                             limited to Profit Manager and fund holdings
+  /live/stock/api/<symbol>   the card's JSON (?refresh=1 rebuilds it, login only)
 
 Viewing either page, or polling it, during market hours starts a run when the
 results are over 15 minutes old. That is the fallback for the GitHub schedule,
 which GitHub pauses in a repository with no commits for 60 days.
 """
-from flask import abort, jsonify, render_template, request, url_for
+from flask import abort, jsonify, redirect, render_template, request, url_for
 from flask_login import current_user, login_required
 
-from . import baselines, bp, clock, engine, radar
+from . import baselines, bp, card, clock, engine, radar
 from .db import ensure_tables, get_db
 from .settings import (CRON_KEY, OWNER, SHARE_TOKEN, get_or_create_secret, get_setting,
                        regenerate_secret, secret_matches, set_setting)
 
 
 def _tabs(public, token=None):
-    """Links for the Live Scanner / Exit Radar tab bar."""
+    """Links for the Live Scanner / Exit Radar / Stock detail tab bar."""
     if public:
         return {'scanner': url_for('live.public_scanner', token=token),
-                'radar': url_for('live.public_radar', token=token)}
+                'radar': url_for('live.public_radar', token=token),
+                'stock': url_for('live.public_stock', token=token)}
     return {'scanner': url_for('live.scanner'), 'radar': url_for('live.radar_page'),
-            'lists': url_for('live.lists_page')}
+            'stock': url_for('live.stock_page'), 'lists': url_for('live.lists_page')}
 
 
 def _owner_and_secrets():
@@ -65,7 +69,8 @@ def scanner():
         'live/scanner.html', state=engine.state(public=False), public=False,
         state_url=url_for('live.api_state'),
         share_path=url_for('live.public_scanner', token=share),
-        cron_key=cron_key, active_page='live', tabs=_tabs(False), tab='scanner')
+        cron_key=cron_key, active_page='live', tabs=_tabs(False), tab='scanner',
+        stock_base=url_for('live.stock_page'))
 
 
 @bp.route('/s/<token>')
@@ -75,7 +80,7 @@ def public_scanner(token):
     return render_template(
         'live/scanner.html', state=engine.state(public=True), public=True,
         state_url=url_for('live.public_state', token=token), embed_mode=True,
-        tabs=_tabs(True, token), tab='scanner')
+        tabs=_tabs(True, token), tab='scanner', stock_base=url_for('live.public_stock', token=token))
 
 
 @bp.route('/api/state')
@@ -160,7 +165,7 @@ def radar_page():
         'live/radar.html', state=radar.state(public=False), public=False,
         state_url=url_for('live.radar_state'),
         share_path=url_for('live.public_radar', token=share),
-        active_page='live', tabs=_tabs(False), tab='radar')
+        active_page='live', tabs=_tabs(False), tab='radar', stock_base=url_for('live.stock_page'))
 
 
 @bp.route('/s/<token>/radar')
@@ -170,7 +175,7 @@ def public_radar(token):
     return render_template(
         'live/radar.html', state=radar.state(public=True), public=True,
         state_url=url_for('live.public_radar_state', token=token), embed_mode=True,
-        tabs=_tabs(True, token), tab='radar')
+        tabs=_tabs(True, token), tab='radar', stock_base=url_for('live.public_stock', token=token))
 
 
 @bp.route('/radar/api/state')
@@ -210,3 +215,82 @@ def radar_override():
     finally:
         conn.close()
     return jsonify({'success': error is None, 'error': error})
+
+
+# ------------------------------------------------------------------ Stock detail
+
+def _universe():
+    conn = get_db()
+    try:
+        ensure_tables(conn)
+        return card.universe(conn)
+    finally:
+        conn.close()
+
+
+def _fund_lists():
+    from .lists import FUNDS, get_fund_holdings
+    conn = get_db()
+    try:
+        holdings = get_fund_holdings(conn)
+    finally:
+        conn.close()
+    return [{'code': code, 'name': name,
+             'symbols': [h['symbol'] for h in holdings.get(code, []) if h['kind'] != 'cash']}
+            for code, name in FUNDS]
+
+
+def _stock_page(symbol, public, token=None):
+    sym = card.normalise_symbol(symbol) if symbol else None
+    if symbol and sym and sym != symbol:            # titan -> TITAN, keeps one URL per stock
+        return redirect(url_for('live.public_stock', token=token, symbol=sym) if public
+                        else url_for('live.stock_page', symbol=sym))
+    known = _universe()
+    not_listed = bool(public and sym and sym not in known)
+    if public:
+        base = url_for('live.public_stock', token=token)
+        api = url_for('live.public_stock_api', token=token, symbol=sym) if sym and not not_listed else None
+        share = None
+    else:
+        share_token, _ = _owner_and_secrets()
+        base = url_for('live.stock_page')
+        api = url_for('live.stock_api', symbol=sym) if sym else None
+        share = url_for('live.public_stock', token=share_token, symbol=sym) if sym else None
+    return render_template(
+        'live/stock.html', symbol=sym, bad_symbol=bool(symbol and not sym), not_listed=not_listed,
+        public=public, api_url=api, stock_base=base, share_path=share,
+        known=sorted(known), fund_lists=_fund_lists(), embed_mode=public,
+        active_page=None if public else 'live', tabs=_tabs(public, token), tab='stock'), \
+        (404 if not_listed else 200)
+
+
+@bp.route('/stock', defaults={'symbol': None})
+@bp.route('/stock/<symbol>')
+@login_required
+def stock_page(symbol):
+    return _stock_page(symbol, public=False)
+
+
+@bp.route('/s/<token>/stock', defaults={'symbol': None})
+@bp.route('/s/<token>/stock/<symbol>')
+def public_stock(token, symbol):
+    _check_token(token)
+    return _stock_page(symbol, public=True, token=token)
+
+
+@bp.route('/stock/api/<symbol>')
+@login_required
+def stock_api(symbol):
+    sym = card.normalise_symbol(symbol)
+    if not sym:
+        return jsonify({'error': 'Not a valid NSE symbol.'}), 400
+    return jsonify(card.get_card(sym, refresh=request.args.get('refresh') == '1'))
+
+
+@bp.route('/s/<token>/stock/api/<symbol>')
+def public_stock_api(token, symbol):
+    _check_token(token)
+    sym = card.normalise_symbol(symbol)
+    if not sym or sym not in _universe():
+        return jsonify({'error': 'This link covers Profit Manager stocks and fund holdings only.'}), 404
+    return jsonify(card.get_card(sym, public=True))

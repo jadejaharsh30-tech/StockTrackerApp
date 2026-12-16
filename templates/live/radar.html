@@ -74,6 +74,8 @@
     details.panel > summary { cursor: pointer; font-weight: 700; }
     .log { width: 100%; border-collapse: collapse; font-size: 0.8rem; margin-top: 6px; }
     .log td { padding: 3px 6px; border-bottom: 1px solid var(--border-color); }
+    a.sym { color: inherit; text-decoration: none; }
+    a.sym:hover b { text-decoration: underline; }
 </style>
 
 {% if public %}
@@ -130,6 +132,7 @@
 
 <script>
     const IS_PUBLIC = {{ 'true' if public else 'false' }};
+    const STOCK_BASE = {{ stock_base | tojson }};
     const STATE_URL = {{ state_url | tojson }};
     const RUN_URL = {{ (url_for('live.radar_run') if not public else '') | tojson }};
     const OVERRIDE_URL = {{ (url_for('live.radar_override') if not public else '') | tojson }};
@@ -199,7 +202,7 @@
         return `<span class="${r.rs < 100 ? 'rs-low' : ''}" title="${esc(tip)}">${num(r.rs)}</span>`;
     }
     function symbolCell(r) {
-        let html = `<b>${esc(r.symbol)}</b>`;
+        let html = `<a class="sym" href="${STOCK_BASE}/${encodeURIComponent(r.symbol)}" title="Open the stock detail page"><b>${esc(r.symbol)}</b></a>`;
         if (r.kind === 'etf') html += '<span class="badge">ETF</span>';
         if (r.error) html += `<span class="warn" title="${esc(r.error)}">⚠️</span>`;
         for (const m of (r.special_missing || [])) {

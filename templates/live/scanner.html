@@ -68,6 +68,8 @@
     .muted { color: var(--text-muted); }
     .log { width: 100%; border-collapse: collapse; font-size: 0.8rem; margin-top: 6px; }
     .log td { padding: 3px 6px; border-bottom: 1px solid var(--border-color); }
+    a.sym { color: inherit; text-decoration: none; }
+    a.sym:hover b { text-decoration: underline; }
 </style>
 
 {% if public %}
@@ -149,6 +151,7 @@
 
 <script>
     const IS_PUBLIC = {{ 'true' if public else 'false' }};
+    const STOCK_BASE = {{ stock_base | tojson }};
     const STATE_URL = {{ state_url | tojson }};
     let STATE = {{ state | tojson }};
     let shownRunId = null;
@@ -197,7 +200,7 @@
     const yn = v => `<span class="yn ${v === 'Y' || v === 'N' ? v : 'NA'}">${esc(v ?? 'N/A')}</span>`;
 
     function symbolCell(r) {
-        let html = `<b>${esc(r.symbol)}</b>`;
+        let html = `<a class="sym" href="${STOCK_BASE}/${encodeURIComponent(r.symbol)}" title="Open the stock detail page"><b>${esc(r.symbol)}</b></a>`;
         for (const f of (r.funds || [])) html += `<span class="badge ${esc(f)}" title="Held in ${esc(f)}">${esc(f)}</span>`;
         if (r.fno) html += `<span class="badge FNO" title="F&O stock">F&O</span>`;
         // The category uses the Profit Manager flag; say so when the profit scan disagrees.

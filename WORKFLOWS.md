@@ -34,6 +34,11 @@ flowchart LR
     PT --> LIVE["Live ATH Scanner /live/<br/>turtle_live (every 15 min)<br/>same detection as the EOD scan"]
     ATT -.baselines, read only.-> LIVE
     LIVE --> LIVEDB[("live_runs<br/>live_results")]
+    FUNDS[("fund_holdings")] --> RADAR["Exit Radar /live/radar<br/>daily 08:00, Supertrend + Zig Zag"]
+    RADAR --> RADARDB[("radar_runs<br/>radar_results")]
+    LIVE -.symbol links.-> CARD["Stock Detail /live/stock/SYMBOL<br/>scanner + radar rules,<br/>4-pillar grade, no AI text"]
+    RADAR -.symbol links.-> CARD
+    FA -.4-pillar grade.-> CARD
     SCOREHIST -.only if ath_tracker.db is<br/>separately seeded.-> SECTORDB[("ath_tracker.db<br/>sector_scores etc.")]
     SECTORDB --> SECTORS["/sectors pages<br/>(read-only via SectorAnalytics)"]
 ```
@@ -54,7 +59,7 @@ Within `tracker.db`, table creation is itself scattered across `init_base_tables
 
 The nav bar (`templates/base.html`) groups every workflow below into three menus plus auth:
 
-- **Research**: ⚡ Live ATH Scanner (replaced the Turtle Dashboard), Sector Analytics, Fundamental Analysis, Deep Analytics (Sector), News Feed, Results Calendar
+- **Research**: ⚡ Live ATH Scanner (replaced the Turtle Dashboard), 🎯 Exit Radar, 🔎 Stock Detail, Sector Analytics, Fundamental Analysis, Deep Analytics (Sector), News Feed, Results Calendar
 - **Portfolio**: Portfolio, Watchlist, Profit Manager, Trade History, Performance, PMS Review
 - **Trading Tools**: GO List (Breakouts), ATH Scanner, Price Alerts
 
@@ -852,7 +857,7 @@ Do it on a **full-history** stock during **live market hours**. A short listing
 anchors on its own first bar, where a one-bar difference moves everything, and a
 post-market run cannot distinguish a window error from a stale after-hours bar.
 
-## 8. Turtle Live: Live ATH Scanner and Exit Radar (phase 4 to come)
+## 8. Turtle Live: Live ATH Scanner, Exit Radar and Stock Detail
 
 A team-facing module inspired by a colleague's Streamlit app
 (`ath-screener-turtlewealth.streamlit.app`), built into this app rather than
@@ -1100,6 +1105,53 @@ rating flips, or a new swing low confirms) the override is dropped
 (`status = 'reverted'`) and the cell is outlined for a re-check until someone
 dismisses it. The public page hides who set an override.
 
-### 8.6 Stock data card (Phase 4)
-- Fundamental Analysis data (yfinance) plus the Turtle 4-pillar grade as the
-  rating. **No Claude API and no AI-written notes.**
+### 8.6 Stock Detail (Phase 4, built)
+Page `/live/stock/<SYMBOL>` (Research → 🔎 Stock Detail, and the third tab on the
+Turtle Live pages); read-only at `/live/s/<token>/stock/<SYMBOL>`. Every symbol on
+the Live ATH Scanner and the Exit Radar links to it. Code: `turtle_live/card.py`,
+template `templates/live/stock.html`.
+
+**No Claude API and no AI-written notes**, by the user's decision. The
+colleague's "Research note" was prose; this page replaces it with numbers and our
+own rules. The only text not ours is Yahoo Finance's business description,
+labelled as such and folded away.
+
+What it shows, and where each number comes from:
+- **ATH checks (x/4; x/2 for an ETF)**, the scanners' rules on the latest
+  session: close above the previous ATH (the highest daily high *before* this
+  session, from Yahoo's whole history, with its date), RS at its window high
+  (`calculate_rs_outperformance`, the function both scanners call), TTM profit at
+  or above the best FY and the latest quarter at or above every earlier one
+  (`profit_scanner.classify_symbol`). The green candle and the Dual/Growth flag
+  are shown with them. When the scanners' baseline (`ath_tracking_table`) differs
+  from the history's previous ATH, the card says so: a hand-corrected baseline
+  or the morning job's raise can make them differ.
+- **Exit Radar checks**: a fund holding shows the radar's own latest reading
+  with overrides; any other stock is computed exactly as a refresh would
+  (`radar.compute_symbol` on two years of settled sessions, Muhurat candles
+  added). The test suite pins that the two agree.
+- **Turtle 4-pillar rating**: `get_stock_fundamentals`, the Fundamental Analysis
+  page's own scorer, unchanged: grade (Strong Buy / Buy / Hold / Sell), score out
+  of 100, the four pillars against their weights, the per-metric breakdown, and
+  key numbers (market cap, P/E, P/B, PEG, ROE, net margin, D/E, 52-week range).
+  ETFs aren't rated.
+- **Badges**: funds holding it, F&O, Profit Manager's ATH Profit flag and the
+  category it gives with today's RS verdict, and the stock's verdict in the Live
+  ATH Scanner's latest run, if it is in it.
+- **Charts**: about a year of daily candles (TradingView's open-source
+  lightweight-charts 4.2.0 from unpkg) with the previous ATH, Supertrend, the
+  Zig Zag line and the swing low; RS against the Nifty 500 rebased to 100 at
+  the window's anchor, with its high (the line the ATH RS check reads); the last
+  12 quarters' profit with the best earlier quarter; every FY plus TTM with the
+  best FY. Profit-feed periods carry no dates, so bars are labelled by position
+  ("3Q ago", "FY −2") and no unit is assumed.
+
+How it is built: a card is assembled on request (one `period='max'` download, the
+index, the cached Fundamental Analysis data) and kept for 15 minutes in
+`stock_cards`; **Refresh** (logged in) rebuilds it. What lives in the database
+(fund badges, Profit Manager, radar reading and overrides, live-scan verdict) is
+read on every view, so an override shows at once. Cards older than 7 days are
+deleted. Each part fails alone: no index means no RS, no fundamentals means no
+rating, and the rest still shows. The read-only link opens only Profit Manager
+stocks and fund holdings, so it can't be used to query anything else through the
+site, and it can't force a refresh.
