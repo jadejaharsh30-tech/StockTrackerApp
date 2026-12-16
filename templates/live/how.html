@@ -4,92 +4,58 @@
 {% include 'live/_theme.html' %}
 <div class="live-page">
 <style>
-    .how { max-width: 900px; }
+    .how { max-width: 820px; }
     .how h3 { margin: 22px 0 6px; font: 700 1.2rem/1.2 Newsreader, Georgia, serif; }
-    .how p, .how li { font-size: 0.92rem; line-height: 1.65; }
-    .how ul { padding-left: 20px; margin: 4px 0 8px; }
-    .how table { border-collapse: collapse; font-size: 0.88rem; margin: 6px 0 10px; }
+    .how p { font-size: 0.9rem; line-height: 1.55; margin: 4px 0 8px; }
+    .how table { border-collapse: collapse; font-size: 0.88rem; margin: 4px 0 8px; width: 100%; }
     .how th, .how td { text-align: left; padding: 6px 12px 6px 0; border-bottom: 1px solid var(--border-color); vertical-align: top; }
-    .how th { color: var(--text-muted); font-weight: 600; }
+    .how td:first-child { font-weight: 600; white-space: nowrap; width: 1%; }
 </style>
 {% if public %}
-<div class="public-bar"><span><b>Turtle Wealth</b> · How it works</span><span>Read-only view</span></div>
+<div class="public-bar"><span><b>Turtle Wealth</b></span><span>Read-only</span></div>
 {% endif %}
 <header class="lv-band">
     {% include 'live/_tabs.html' %}
     <h2 class="lv-head">How it works</h2>
-    <p class="lv-stand">Every number on these pages comes from the app's own data and rules. Nothing is written by AI,
-        and no page gives a buy, hold or sell call.</p>
+    <p class="lv-stand">The app's own data and rules. No AI text, no buy/hold/sell calls.</p>
 </header>
 
 <div class="how">
-
 <h3>⚡ Live ATH Scanner</h3>
-<ul>
-    <li>Checks the Profit Manager list every 15 minutes on weekdays, 09:15 to 16:15 IST, with exactly the EOD ATH
-        Scanner's rules. A stock appears once today's high reaches its previous all-time high.</li>
-    <li><b>Score</b> adds four checks, 1 each: <b>Closing</b> (close above the previous ATH), <b>ATH RS</b>
-        (relative strength against the Nifty 500 at its high), <b>ATH TTM</b> (TTM profit at or above the best
-        financial year) and <b>ATH Qtr Profit</b> (latest quarter's profit at its all-time high).</li>
-    <li><b>Signal</b> follows the dashboard's rules. FUND needs ATH RS and profit at ATH (Dual); PROP needs ATH RS
-        and an F&amp;O stock; a stock with both is FUND + PROP. <b>GO</b> also needs a green candle and a close above
-        the ATH; otherwise it's WAIT. Without ATH RS, or with neither profit at ATH nor F&amp;O, it's No entry.</li>
-    <li>Results are grouped: <b>GO now</b>, <b>Waiting</b> for a green close above the ATH, and <b>No entry</b>.
-        A stock one of our funds already holds is shaded amber with its fund's badge. A ✓ fills in, a price rolls
-        and a new row is highlighted when the next scan changes them.</li>
-    <li>Only today's candles count. Before the first trade, on holidays and at weekends the last results stay up,
-        marked with their session. After 15:30 the price may not yet be NSE's official close from the closing
-        auction, so it's marked provisional; the EOD scan stays the record for the day.</li>
-    <li>It never changes the ATH baselines or the EOD scanner's results.</li>
-</ul>
+<p>Profit Manager stocks, every 15 min, weekdays 09:15–16:15 IST, with the EOD scanner's rules. A stock shows once today's high reaches its previous ATH.</p>
+<table>
+    <tr><td>Closing</td><td>Close above the previous ATH</td></tr>
+    <tr><td>ATH RS</td><td>RS vs the Nifty 500 at its high</td></tr>
+    <tr><td>ATH TTM</td><td>TTM profit ≥ the best financial year</td></tr>
+    <tr><td>ATH Qtr</td><td>Latest quarter's profit at its ATH</td></tr>
+    <tr><td>GO</td><td>FUND (RS + profit at ATH), PROP (RS + F&amp;O) or both, on a green candle closing above the ATH</td></tr>
+    <tr><td>Amber row</td><td>Held by one of our funds</td></tr>
+</table>
+<p>Only today's candles count. After 15:30 the close is provisional; the EOD scan stays the record. Baselines and EOD results are never changed.</p>
 
 <h3>🎯 Exit Radar</h3>
-<ul>
-    <li>Every stock and ETF our funds hold, one fund at a time: holdings failing a check are shown first as cards,
-        the healthy ones in a table below. Each is rated on three checks, 1 each:
-        <b>Qtr Profit</b> (latest quarter's profit at its all-time high), <b>Supertrend</b> (15, 4) positive, and
-        <b>Swing Low</b>: the close at or above the latest Zig Zag (5%, 9) swing low that the line has turned up
-        from. A newer low still open at the end of the line doesn't count until a swing high forms after it.</li>
-    <li>ETFs are rated on Supertrend and swing low only, so they score out of 2. Cash is listed, not rated.
-        RS against the Nifty 500 is shown but not scored.</li>
-    <li>Supertrend and Zig Zag are TradingView's own formulas, checked bar for bar against TradingView. Prices are
-        Yahoo Finance's, unadjusted, like a TradingView chart with ADJ off. Yahoo has no candle for Diwali Muhurat
-        trading, so TradingView's candle is stored and added.</li>
-    <li>Refreshed every morning at 08:00 IST from the previous session's close.</li>
-    <li>Logged in, the Supertrend rating or swing low can be overridden by clicking the cell. An override holds until
-        a refresh computes a different value; then it's dropped and the cell is outlined for a re-check.</li>
-</ul>
+<p>Every fund holding, daily at 08:00 IST on the previous close. 1 point per check.</p>
+<table>
+    <tr><td>Qtr profit</td><td>Latest quarter's profit at its ATH (stocks only)</td></tr>
+    <tr><td>Supertrend</td><td>Supertrend (15, 4) positive</td></tr>
+    <tr><td>Swing low</td><td>Close at or above the latest Zig Zag (5%, 9) swing low the line has turned up from</td></tr>
+    <tr><td>Flagged</td><td>Score of 1 or 0</td></tr>
+</table>
+<p>ETFs score out of 2; cash isn't scored; RS is shown, not scored. Supertrend and Zig Zag match TradingView bar for bar; Muhurat candles are added from TradingView.
+    {% if not public %}Click a Supertrend or swing-low value to override it; an override drops itself when the computed value changes.{% endif %}</p>
 
 <h3>🔎 Stock Detail</h3>
-<ul>
-    <li>One page per stock: the four ATH checks, the Exit Radar's checks for a fund holding, the Turtle 4-pillar
-        score, key numbers, and charts of price, RS and profit.</li>
-    <li>The <b>4-pillar score</b> is the Fundamental Analysis page's score out of 100 (Growth 30, Quality 25,
-        Value 20, Technical 25), shown as a number with each pillar's share.</li>
-    <li>Pages are built on their own: every fund holding's after the morning refresh, and every ATH stock's after the
-        scan that finds it. During the day a stock's page takes the latest scan's prices. A page is kept 15 days
-        after it was last built, and its fundamentals are reused for 15 days.</li>
-    <li>The price chart shows the previous ATH (dashed), Supertrend (green up, red down), the Zig Zag line and, for a
-        holding, its swing low.</li>
-</ul>
+<p>The four ATH checks, the radar's checks for a holding, the Fundamental Analysis 4-pillar score out of 100 (Growth 30, Quality 25, Value 20, Technical 25) and charts.
+    Built on their own after each scan and radar refresh, kept 15 days.</p>
 
-<h3>What runs on its own</h3>
+<h3>Schedule (IST)</h3>
 <table>
-    <tr><th>When (IST)</th><th>What</th></tr>
-    <tr><td>07:30 daily</td><td>Refresh profit history from the profit feed and update Profit Manager's ATH Profit
-        flags (held for review if an unusually large share would change)</td></tr>
-    <tr><td>08:00 daily</td><td>Exit Radar refresh, then the holdings' stock pages</td></tr>
-    <tr><td>08:30 weekdays</td><td>Raise ATH baselines to the last session's high and create missing ones</td></tr>
-    <tr><td>09:15 – 16:15 weekdays, every 15 min</td><td>Live ATH scan, then the new ATH stocks' pages</td></tr>
+    <tr><td>07:30</td><td>Profit data, then Profit Manager's ATH Profit flags (held for review if many would change)</td></tr>
+    <tr><td>08:00</td><td>Exit Radar</td></tr>
+    <tr><td>08:30</td><td>ATH baselines raised to the last session's high</td></tr>
+    <tr><td>09:15–16:15</td><td>Live scan every 15 min</td></tr>
 </table>
-<p>A missed slot is made up at the next one, and opening any of these pages also starts whatever is due.</p>
-
-<h3>Data</h3>
-<ul>
-    <li>Prices: Yahoo Finance daily candles, unadjusted. Relative strength: stock ÷ Nifty 500 (^CRSLDX) over the last
-        211 shared sessions, rebased to 100; there is deliberately no other benchmark.</li>
-    <li>Profit: the profit feed behind Profit Manager (48 quarters, 15 years). Fundamentals: Yahoo Finance.</li>
-</ul>
+<p>A missed slot runs at the next one. Prices: Yahoo Finance, unadjusted. RS: stock ÷ Nifty 500 (^CRSLDX), 211 sessions. Profit: Profit Manager's feed.</p>
 </div>
 </div>
 {% endblock %}

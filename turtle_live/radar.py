@@ -13,6 +13,10 @@ that is shown to be healthy scores 1; no data counts as flagged):
               the still-open low at the end of the line doesn't count yet, nor
               do projected pivots.
 
+A holding is FLAGGED only when its total is FLAG_AT_MOST (1) or less, i.e.
+two or more checks fail (an ETF, scored out of 2: one or more). A single
+failed check shows in the health bar but doesn't flag it (the user's rule).
+
 ETFs are rated on supertrend and swing only; cash is listed, not rated. RS
 against the Nifty 500 is shown (same calculation as the scanners) but never
 scored. Prices are unadjusted, like the user's TradingView charts.
@@ -56,6 +60,7 @@ ST_FACTOR, ST_PERIOD = 4.0, 15          # Supertrend (ATR length 15, factor 4)
 ZZ_DEVIATION, ZZ_DEPTH = 5.0, 9         # ZigZag: 5% deviation, pivot legs 9
 HISTORY = '2y'                          # ~495 bars; results settle after ~150
 SPECIAL_SESSIONS_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'special_sessions.json')
+FLAG_AT_MOST = 1                        # flagged at a total of 1 or 0 (see the docstring)
 SPECIAL_WARN_DAYS = 90                  # a missing special candle is flagged while this recent
 SETTLED_AFTER = dtime(16, 0)            # today's bar counts from here
 REFRESH_AT = dtime(8, 0)                # the daily refresh point (every day)
@@ -549,6 +554,7 @@ def score_row(row, overrides):
     out['scores'] = scores
     out['total'] = sum(scores.values())
     out['max_total'] = len(scores)
+    out['flagged'] = out['total'] <= FLAG_AT_MOST
     return out
 
 
@@ -600,7 +606,7 @@ def state(public=False):
                 'code': code, 'name': name, 'rows': rows,
                 'counts': {'stocks': sum(1 for r in rows if r['kind'] == 'stock'),
                            'etfs': sum(1 for r in rows if r['kind'] == 'etf'),
-                           'flagged': sum(1 for r in rated if r['total'] < r['max_total'])},
+                           'flagged': sum(1 for r in rated if r['flagged'])},
             })
 
         problem = None

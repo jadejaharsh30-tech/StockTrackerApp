@@ -4,24 +4,21 @@
 {% include 'live/_theme.html' %}
 <div class="live-page">
 {% if public %}
-<div class="public-bar"><span><b>Turtle Wealth</b> · Live ATH Scanner</span><span>Read-only view</span></div>
+<div class="public-bar"><span><b>Turtle Wealth</b></span><span>Read-only</span></div>
 {% endif %}
 <header class="lv-band">
     {% include 'live/_tabs.html' %}
     <div class="lv-dateline" id="dateline"></div>
     <h2 class="lv-head" id="headline">Live ATH Scanner</h2>
-    <p class="lv-stand" id="stand"></p>
     <div class="lv-nums" id="nums"></div>
 </header>
 <div id="problem"></div>
 <div class="lv-wrap" id="table"></div>
-<p class="lv-foot">Updates on its own every 15 minutes on weekdays, 09:15 to 16:15 IST. Amber rows are held by our funds.
-    Click a symbol for its stock page · <a href="{{ tabs.how }}">How it works</a></p>
 </div>
 
 <script>
 {
-    const { esc, num, signed, longDay, stamp, words, list, reduce } = LV;
+    const { esc, num, signed, longDay, stamp } = LV;
     const STOCK_BASE = {{ stock_base | tojson }};
     const STATE_URL = {{ state_url | tojson }};
     let STATE = {{ state | tojson }};
@@ -32,15 +29,16 @@
                     ['profit_ttm_ath', 'ATH TTM', 'TTM profit at or above the best financial year'],
                     ['profit_qtr_ath', 'ATH Qtr', "Latest quarter's profit at its all-time high"]];
     const score = r => CHECKS.filter(([k]) => r[k] === 'Y').length;
-    const signal = r => r.trigger === 'GO' ? ['sig-go', `GO · ${r.category}`]
-        : r.category && r.category !== 'NO ENTRY' ? ['sig-wait', `Waiting · ${r.category}`] : ['sig-no', 'No entry'];
+    // The group already says GO / Waiting / No entry, so the row only names the category.
+    const signal = r => r.trigger === 'GO' ? ['sig-go', r.category]
+        : r.category && r.category !== 'NO ENTRY' ? ['sig-wait', r.category] : ['sig-no', '—'];
 
     function groups(s) {
         const sec = s.sections, seen = new Set();
         const go = [...(sec.go_fund || []), ...(sec.go_prop || [])].filter(r => !seen.has(r.symbol) && seen.add(r.symbol))
             .sort((a, b) => a.symbol.localeCompare(b.symbol));
         const byScore = rows => [...rows].sort((a, b) => (score(b) - score(a)) || a.symbol.localeCompare(b.symbol));
-        return [['GO now', go], ['Waiting for a green close above the ATH', byScore(sec.at_ath || [])], ['No entry', byScore(sec.no_entry || [])]];
+        return [['GO now', go], ['Waiting', byScore(sec.at_ath || [])], ['No entry', byScore(sec.no_entry || [])]];
     }
 
     function check(r, k, tip) {
@@ -79,34 +77,26 @@
 
     function renderTable(s) {
         const box = document.getElementById('table');
-        if (!s.run) { box.innerHTML = '<div class="lv-empty">The first scan runs on its own when the market opens.</div>'; before = null; return; }
+        if (!s.run) { box.innerHTML = '<div class="lv-empty">First scan at 09:15.</div>'; before = null; return; }
         const all = groups(s).flatMap(g => g[1]);
         // Company names only when every stock has one; otherwise symbols alone.
         const showNames = all.length > 0 && all.every(r => r.name);
-        const head = `<tr><th>Stock</th><th class="num">Previous ATH</th><th class="num">Close</th><th class="num">vs ATH</th>
-            ${CHECKS.map(([, l, t]) => `<th class="mid" title="${esc(t)}">${l}</th>`).join('')}<th class="num">Score</th><th class="mid">Candle</th><th>Signal</th></tr>`;
+        const head = `<tr><th>Stock</th><th class="num">Prev ATH</th><th class="num">Close</th><th class="num">vs ATH</th>
+            ${CHECKS.map(([, l, t]) => `<th class="mid" title="${esc(t)}">${l}</th>`).join('')}<th class="num">Score</th><th class="mid">Candle</th><th>Category</th></tr>`;
         const body = groups(s).map(([title, rows]) => !rows.length ? '' :
             `<tr class="grp"><td colspan="11">${esc(title)}<small>${rows.length}</small></td></tr>` + rows.map(r => rowHtml(r, showNames)).join('')).join('');
         box.innerHTML = all.length ? `<table class="lt"><thead>${head}</thead><tbody>${body}</tbody></table>`
-            : '<div class="lv-empty">No Profit Manager stock has reached its all-time high in this session.</div>';
+            : '<div class="lv-empty">No ATH hits this session.</div>';
         before = Object.fromEntries(all.map(r => [r.symbol, r]));
     }
 
     function headline(s) {
         const run = s.run, c = s.counts;
-        if (!run) return ['Waiting for the first scan', 'It runs on its own from 09:15 IST on weekdays.'];
+        if (!run) return 'Live ATH Scanner';
         const live = s.market_phase === 'open' && !run.previous_session;
-        const goRows = groups(s)[0][1], waitN = groups(s)[1][1].length;
-        const held = c.held ? ` ${words(c.held)} of them ${c.held === 1 ? 'is' : 'are'} held by our funds.` : '';
-        const base = `${c.hits} of ${run.universe_size ?? '–'} Profit Manager stocks reached their all-time high${run.previous_session ? ` on ${longDay(run.session_date)}` : ' today'}.`;
-        if (!c.hits) return [`No stock has reached its all-time high${live ? ' yet' : ''}`, `${run.universe_size ?? '–'} Profit Manager stocks checked.`];
-        if (goRows.length) {
-            const n = goRows.length;
-            return [`${words(n)} ${n === 1 ? 'stock is' : 'stocks are'} GO${live ? ' now' : ' at the close'}`,
-                    `<b>${esc(list(goRows.map(r => r.symbol)))}</b> ${n === 1 ? 'closes' : 'close'} above ${n === 1 ? 'its' : 'their'} previous ATH on a green candle. ${base}${held}`];
-        }
-        return [`${words(c.hits)} ${c.hits === 1 ? 'stock is' : 'stocks are'} at ${c.hits === 1 ? 'its' : 'their'} all-time high, none GO${live ? ' yet' : ''}`,
-                `${waitN ? `${words(waitN)} ${waitN === 1 ? 'waits' : 'wait'} for a green close above the ATH. ` : ''}${base}${held}`];
+        const go = groups(s)[0][1].length;
+        if (!c.hits) return `No ATH hits${live ? ' yet' : ''}`;
+        return go ? `${go} GO${live ? ' now' : ' at the close'}` : `No GO${live ? ' yet' : ''}`;
     }
 
     let nextAt = null;
@@ -119,22 +109,20 @@
         const run = s.run;
         let pills = s.market_phase === 'open' ? '<span class="lv-pill open"><span class="lv-dot"></span>Market open</span>' : '<span class="lv-pill">Market closed</span>';
         if (run && run.previous_session) pills += '<span class="lv-pill">Previous session</span>';
-        else if (run && run.quality === 'provisional') pills += '<span class="lv-pill" title="After 15:30 Yahoo\'s price may not yet be NSE\'s official close from the closing auction.">Provisional close</span>';
+        else if (run && run.quality === 'provisional') pills += '<span class="lv-pill" title="After 15:30 Yahoo\'s price may not yet be NSE\'s official close.">Provisional</span>';
         if (s.running) pills += `<span class="lv-pill busy" title="${esc(s.running.message)}">↻ Updating</span>`;
         nextAt = s.next_run && s.next_run.today ? Date.parse(s.next_run.at.replace(' ', 'T') + '+05:30') / 1000 : null;
-        const when = run ? `<b>${run.session_date ? longDay(run.session_date) : ''}</b> · updated ${(run.finished_at || '').slice(11, 16)} IST` : '';
-        const next = s.next_run ? ` · ${s.next_run.today ? `${ring()} next ~${s.next_run.at.slice(11, 16)}` : `next ${stamp(s.next_run.at)}`}` : '';
+        const when = run ? `<b>${run.session_date ? longDay(run.session_date) : ''}</b> · ${(run.finished_at || '').slice(11, 16)}` : '';
+        const next = s.next_run ? ` · ${s.next_run.today ? `${ring()} next ${s.next_run.at.slice(11, 16)}` : `next ${stamp(s.next_run.at)}`}` : '';
         document.getElementById('dateline').innerHTML = pills + `<span>${when}${next}</span>`;
-        const [h, st] = headline(s);
-        document.getElementById('headline').textContent = h;
-        document.getElementById('stand').innerHTML = st;
+        document.getElementById('headline').textContent = headline(s);
         const c = s.counts, v = x => run ? x : '–';
         document.getElementById('nums').innerHTML = `<div><b>${v(run && run.universe_size)}</b>scanned</div><div><b>${v(c.hits)}</b>at ATH</div>
-            <div class="ac"><b>${v(c.go)}</b>GO now</div><div><b>${v(c.held)}</b>in our funds</div>`;
+            <div class="ac"><b>${v(c.go)}</b>GO</div><div><b>${v(c.held)}</b>held</div>`;
         const p = s.problem;
         document.getElementById('problem').innerHTML = !p ? '' : p.status === 'no_data'
-            ? `<div class="lv-note">${p.holiday ? 'No prices for today: looks like a market holiday.' : 'No prices for today yet.'} Showing the last results.</div>`
-            : p.status === 'failed' ? `<div class="lv-note bad">The ${(p.at || '').slice(11, 16)} update failed (${esc(p.message)}). Showing the last results; it retries on its own.</div>` : '';
+            ? `<div class="lv-note">${p.holiday ? 'Market holiday' : 'No prices yet today'}: showing the last results.</div>`
+            : p.status === 'failed' ? `<div class="lv-note bad" title="${esc(p.message)}">${(p.at || '').slice(11, 16)} update failed: showing the last results.</div>` : '';
     }
 
     function render(s) {

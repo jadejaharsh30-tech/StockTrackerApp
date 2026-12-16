@@ -28,8 +28,10 @@
     .pl { display: flex; justify-content: space-between; font-size: 0.8rem; color: var(--text-muted); }
     .facts { font-size: 0.86rem; line-height: 1.7; }
     .facts b { font-weight: 600; }
-    .clamp { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; cursor: pointer; }
-    .clamp.open { -webkit-line-clamp: unset; display: block; }
+    .kn { display: flex; flex-wrap: wrap; gap: 4px 18px; color: var(--text-muted); }
+    .kn b { color: var(--text-color); font-variant-numeric: tabular-nums; }
+    .about summary { cursor: pointer; color: var(--text-muted); font-size: 0.82rem; margin-top: 4px; }
+    .about div { margin-top: 4px; font-size: 0.84rem; }
     .chartbox { position: relative; }
     #priceChart { height: 400px; }
     .ohlc { position: absolute; top: 6px; left: 10px; z-index: 3; font-size: 0.8rem; pointer-events: none;
@@ -42,14 +44,10 @@
                    color: var(--text-color); text-decoration: none; font-size: 0.82rem; font-weight: 600; }
     .lv-card .ci > span:first-child { white-space: nowrap; }
     @media (max-width: 760px) { .grid-2 { grid-template-columns: 1fr; } #priceChart { height: 320px; } }
-    @media (max-width: 600px) {
-        .lv-card .ci { flex-direction: column; align-items: flex-start; gap: 2px; }
-        .lv-card .ci span.v { text-align: left; padding-left: 4px; }
-        .ohlc { font-size: 0.72rem; }
-    }
+    @media (max-width: 600px) { .ohlc { font-size: 0.72rem; } }
 </style>
 {% if public %}
-<div class="public-bar"><span><b>Turtle Wealth</b> · Stock Detail</span><span>Read-only view</span></div>
+<div class="public-bar"><span><b>Turtle Wealth</b></span><span>Read-only</span></div>
 {% endif %}
 <header class="lv-band">
     {% include 'live/_tabs.html' %}
@@ -63,14 +61,13 @@
     <h2 class="lv-head">{{ symbol }}</h2>
     {% else %}
     <h2 class="lv-head">Open a stock</h2>
-    <p class="lv-stand">Type a symbol in 🔍 above, click any symbol on the scanner or radar, or pick a holding below.</p>
     {% endif %}
 </header>
 
 {% if bad_symbol %}
-<div class="lv-note bad">That isn't an NSE symbol. Use the symbol as on NSE, for example TITAN or M&amp;M.</div>
+<div class="lv-note bad">Not an NSE symbol (e.g. TITAN, M&amp;M).</div>
 {% elif not_listed %}
-<div class="lv-note bad">{{ symbol }} isn't on this page's lists.</div>
+<div class="lv-note bad">{{ symbol }} isn't on this link's lists.</div>
 {% endif %}
 
 {% if not symbol %}
@@ -96,9 +93,8 @@
     let CARD = null, charts = [];
     const MONTHS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
     const fmtMon = d => { if (!d) return ''; const [y, m] = d.split('-'); return `${MONTHS[+m - 1]} ${y.slice(2)}`; };
-    const rs = v => v === null || v === undefined ? '–' : `Rs ${num(v)}`;
     const pnum = v => v === null || v === undefined ? '–' : num(v, Math.abs(v) >= 100 ? 0 : 2);
-    const mark = v => v === 'Y' ? '<span class="chip">✓ Yes</span>' : v === 'N' ? '<span class="chip x">✗ No</span>' : '<span class="chip na">n/a</span>';
+    const mark = v => v === 'Y' ? '<span class="chip">✓</span>' : v === 'N' ? '<span class="chip x">✗</span>' : '<span class="chip na">–</span>';
 
     async function load(refresh) {
         if (!API_URL) return;
@@ -110,7 +106,7 @@
             const resp = await fetch(API_URL + (refresh ? '?refresh=1' : ''), { headers: { 'Accept': 'application/json' } });
             const data = await resp.json();
             if (data.error === 'not_ready') {
-                box.innerHTML = '<div class="lv-note">This stock\'s page isn\'t ready yet. It\'s built on its own after the next scan or radar refresh.</div>';
+                box.innerHTML = '<div class="lv-note">Not ready yet: built after the next scan or radar refresh.</div>';
                 return;
             }
             if (data.error && !data.symbol) { box.innerHTML = `<div class="lv-note bad">${esc(data.error)}</div>`; return; }
@@ -119,7 +115,7 @@
             if (prog) prog.done(data.error ? 'Failed' : 'Updated', !data.error);
         } catch (e) {
             if (prog) prog.done('Failed', false);
-            box.innerHTML = `<div class="lv-note bad">Could not load the stock: ${esc(e.message || e)}. Reload the page to try again.</div>`;
+            box.innerHTML = `<div class="lv-note bad" title="${esc(e.message || e)}">Couldn't load. Reload to retry.</div>`;
         }
     }
 
@@ -132,15 +128,17 @@
         const p = c.price, co = c.company || {};
         const L = legs(c), yes = L.filter(v => v === 'Y').length;
         document.getElementById('badge').innerHTML = `<span class="st-badge ${yes === L.length ? '' : 'part'}" title="ATH checks passed">${yes}/${L.length}</span>`;
-        const when = p.intraday ? `live prices ${(c.live_patched_at || c.built_at || '').slice(11, 16)} IST` : `close of ${longDay(p.session)}`;
-        document.getElementById('dateline').innerHTML = `<span>${co.sector ? `${esc(co.sector)} · ` : ''}<b>${when}</b></span>
+        const when = p.intraday ? `live ${(c.live_patched_at || c.built_at || '').slice(11, 16)}` : `close ${longDay(p.session)}`;
+        const basis = `Prices: Yahoo Finance, unadjusted.${c.profit ? ` Profit: Profit Manager's feed (${c.profit.quarters.length} quarters, ${c.profit.years.length} years).` : ''} Built ${stamp(c.built_at)} IST.`;
+        document.getElementById('dateline').innerHTML = `<span title="${esc(basis)}">${co.sector ? `${esc(co.sector)} · ` : ''}<b>${when}</b></span>
             · <a href="https://www.tradingview.com/chart/?symbol=NSE:${encodeURIComponent(c.symbol)}" target="_blank" rel="noopener" style="color:#c7d2ea">TradingView ↗</a>`;
         document.getElementById('coname').textContent = co.name || '';
         const funds = (c.funds || []).map(f => `<span class="lv-fb ${esc(f)}" title="Held in ${esc(f)}">${esc(f)}</span>`).join('');
         let sig = '';
         if (c.live_scan) {
             const go = c.live_scan.trigger === 'GO';
-            sig = `<span class="st-sig ${go ? '' : 'wait'}" title="${esc(c.live_scan.remark || '')}">${go ? 'GO' : 'Waiting'} · ${esc(c.live_scan.category || 'not in Profit Manager')}</span>`;
+            const cat = c.live_scan.category, entry = cat && cat !== 'NO ENTRY';   // same three groups as the scanner
+            sig = `<span class="st-sig ${go ? '' : entry ? 'wait' : 'no'}" title="${esc(c.live_scan.remark || '')}">${go ? 'GO' : entry ? 'Waiting' : 'No entry'}${entry ? ` · ${esc(cat)}` : ''}</span>`;
         } else if (c.pm) {
             sig = `<span class="st-sig no">${esc(c.pm.category)}</span>`;
         }
@@ -152,22 +150,26 @@
 
     function checksCard(c) {
         const a = c.ath || {}, r = c.rs || {}, p = c.profit;
+        // [label, verdict, value shown, tooltip]
         const rows = [
-            ['Closing', a.verdict, `${num(c.price.close)} vs ATH ${num(a.prev_ath)}${a.prev_ath_date ? ` (${day(a.prev_ath_date)})` : ''}`],
-            ['ATH RS', r.verdict, r.current === null || r.current === undefined ? (r.reason || 'not available') : `${num(r.current, 1)} vs ${r.window}-session high ${num(r.high, 1)}`],
+            ['Closing', a.verdict, `${num(c.price.close)} vs ${num(a.prev_ath)}`, a.prev_ath_date ? `Previous ATH of ${day(a.prev_ath_date)}` : ''],
+            ['ATH RS', r.verdict, r.current === null || r.current === undefined ? '–' : `${num(r.current, 1)} vs ${num(r.high, 1)}`,
+             r.current === null || r.current === undefined ? (r.reason || '') : `RS vs its ${r.window}-session high`],
         ];
         if (c.kind === 'stock' && p) {
-            rows.push(['ATH TTM', p.ttm_ath, p.ttm === null || p.ttm === undefined ? (p.reason || 'no profit history') : `${pnum(p.ttm)} vs best year ${pnum(p.peak_fy)}`]);
-            rows.push(['ATH Qtr profit', p.qtr_ath, !p.quarters.length ? (p.reason || 'no profit history') : `${pnum(p.latest_q)} vs best earlier ${pnum(p.best_earlier_q)}`]);
+            rows.push(['ATH TTM', p.ttm_ath, p.ttm === null || p.ttm === undefined ? '–' : `${pnum(p.ttm)} vs ${pnum(p.peak_fy)}`,
+                       p.ttm === null || p.ttm === undefined ? (p.reason || '') : 'TTM profit vs the best financial year']);
+            rows.push(['ATH Qtr', p.qtr_ath, !p.quarters.length ? '–' : `${pnum(p.latest_q)} vs ${pnum(p.best_earlier_q)}`,
+                       !p.quarters.length ? (p.reason || '') : 'Latest quarter vs the best earlier quarter']);
         }
-        rows.push(['Green candle', a.green, `close vs previous ${num(c.price.prev_close)}`]);
-        return `<div class="lv-card"><h4>ATH checks</h4>${rows.map(([l, v, t]) =>
-            `<div class="ci"><span>${mark(v)} ${l}</span><span class="v">${esc(t)}</span></div>`).join('')}</div>`;
+        rows.push(['Green candle', a.green, `vs ${num(c.price.prev_close)}`, 'Close vs the previous close']);
+        return `<div class="lv-card"><h4>ATH checks</h4>${rows.map(([l, v, t, tip]) =>
+            `<div class="ci" title="${esc(tip)}"><span>${mark(v)} ${l}</span><span class="v">${esc(t)}</span></div>`).join('')}</div>`;
     }
     function scoreCard(c) {
         const r = c.rating;
-        if (!r) return `<div class="lv-card"><h4>Turtle 4-pillar score</h4><p class="muted" style="margin:0">${esc(c.rating_error || 'Not available')}</p></div>`;
-        return `<div class="lv-card"><h4>Turtle 4-pillar score</h4><div class="score-big">${num(r.score, 1)}<small> / 100</small></div>
+        if (!r) return `<div class="lv-card"><h4>4-pillar score</h4><p class="muted" style="margin:0">${esc(c.rating_error || 'Not available')}</p></div>`;
+        return `<div class="lv-card"><h4>4-pillar score</h4><div class="score-big">${num(r.score, 1)}<small> / 100</small></div>
             ${r.pillars.map(p => `<div class="pl"><span>${esc(p.label)}</span><span>${num(p.score, 1)} / ${num(p.weight, 0)}</span></div>
             <div class="pbar"><i style="width:${p.weight ? Math.max(0, Math.min(100, p.score / p.weight * 100)) : 0}%"></i></div>`).join('')}</div>`;
     }
@@ -177,24 +179,23 @@
         if (e.error) return `<div class="lv-note">${esc(e.error)}</div>`;
         const v = k => (e.scores || {})[k] === 1 ? 'Y' : 'N';
         const rows = [];
-        if (c.kind === 'stock') { const pr = e.profit || {}; rows.push(['Qtr profit at ATH', v('profit'), pr.quarters ? `${pnum(pr.latest)} vs peak ${pnum(pr.peak)}` : 'no profit history']); }
-        rows.push(['Supertrend (15, 4)', v('supertrend'), `${e.st_dir_eff === -1 ? 'positive' : 'negative'} at ${num(e.supertrend)}${e.st_since ? ` since ${day(e.st_since)}` : ''}`]);
-        rows.push(['Above swing low', v('swing'), e.swing_low_eff ? `${num(e.close)} vs ${num(e.swing_low_eff)} (${signed(e.swing_pct)})` : 'no turned swing low yet']);
-        return `<div class="lv-card" style="margin-bottom:12px"><h4>Exit Radar ${e.total}/${e.max_total} <span class="muted" style="font-weight:500">· close of ${day(e.session)}</span></h4>
-            ${rows.map(([l, val, t]) => `<div class="ci"><span>${mark(val)} ${l}</span><span class="v">${esc(t)}</span></div>`).join('')}</div>`;
+        if (c.kind === 'stock') { const pr = e.profit || {}; rows.push(['Qtr profit', v('profit'), pr.quarters ? `${pnum(pr.latest)} vs ${pnum(pr.peak)}` : '–', 'Latest quarter vs its peak']); }
+        rows.push(['Supertrend', v('supertrend'), `${num(e.supertrend)} ${e.st_dir_eff === -1 ? '▲' : '▼'}`,
+                   `Supertrend (15, 4) ${e.st_dir_eff === -1 ? 'positive' : 'negative'}${e.st_since ? ` since ${day(e.st_since)}` : ''}`]);
+        rows.push(['Swing low', v('swing'), e.swing_low_eff ? `${num(e.swing_low_eff)} (${signed(e.swing_pct)})` : '–',
+                   e.swing_low_date ? `Close vs the swing low of ${day(e.swing_low_date)}` : 'No turned swing low yet']);
+        return `<div class="lv-card" style="margin-bottom:12px"><h4 title="Close of ${esc(day(e.session))}">Exit Radar ${e.total}/${e.max_total}${e.flagged ? ' <span class="chip x">Flagged</span>' : ''}</h4>
+            ${rows.map(([l, val, t, tip]) => `<div class="ci" title="${esc(tip)}"><span>${mark(val)} ${l}</span><span class="v">${esc(t)}</span></div>`).join('')}</div>`;
     }
     function facts(c) {
         const r = c.rating, co = c.company || {}, p = c.profit, m = (r && r.metrics) || {};
         const pct = v => v === null || v === undefined ? '–' : `${num(v, 1)}%`;
-        const kn = r ? [`Market cap <b>${m.market_cap_cr ? `Rs ${num(m.market_cap_cr, 0)} Cr` : '–'}</b>`, `P/E <b>${num(m.pe, 1)}</b>`, `P/B <b>${num(m.pb, 1)}</b>`,
-            `ROE <b>${pct(m.roe_pct)}</b>`, `Net margin <b>${pct(m.net_margin_pct)}</b>`, `Debt/equity <b>${num(m.debt_to_equity)}</b>`,
-            `52-week <b>${num(m.low_52w)} – ${num(m.high_52w)}</b>`].join(' · ') : '';
-        const basis = [`Prices: Yahoo Finance, unadjusted, to ${day(c.price.session)}`];
-        if (p) basis.push(`profit: Profit Manager's feed (${p.quarters.length} quarters, ${p.years.length} years)`);
-        basis.push(`page built ${stamp(c.built_at)} IST`);
-        return `<div class="lv-card facts" style="margin-bottom:12px">${kn ? `<div>${kn}</div>` : ''}
-            ${co.summary ? `<div class="clamp muted" title="Click to expand">${esc(co.summary)}</div>` : ''}
-            <div class="muted" style="font-size:0.8rem">${basis.join(' · ')}</div></div>`;
+        const kn = r ? [['Mcap', m.market_cap_cr ? `${num(m.market_cap_cr, 0)} Cr` : '–'], ['P/E', num(m.pe, 1)], ['P/B', num(m.pb, 1)],
+            ['ROE', pct(m.roe_pct)], ['Margin', pct(m.net_margin_pct)], ['D/E', num(m.debt_to_equity)],
+            ['52w', `${num(m.low_52w, 0)}–${num(m.high_52w, 0)}`]] : [];
+        if (!kn.length && !co.summary) return '';
+        return `<div class="lv-card facts" style="margin-bottom:12px">${kn.length ? `<div class="kn">${kn.map(([k, v]) => `<span>${k} <b>${v}</b></span>`).join('')}</div>` : ''}
+            ${co.summary ? `<details class="about"><summary>About</summary><div class="muted">${esc(co.summary)}</div></details>` : ''}</div>`;
     }
 
     // ---------------- charts ----------------
@@ -211,16 +212,16 @@
     function chartsHtml(c) {
         const e = (c.funds || []).length ? (c.exit || {}) : {};
         const P = palette();
-        const leg = [`<span><span class="sw" style="border-color:#16a34a"></span><span class="sw" style="border-color:#dc2626;margin-left:-2px"></span>Supertrend (15, 4)</span>`,
-            `<span><span class="sw" style="border-color:${P.zz}"></span>Zig Zag (5%, 9)</span>`,
-            `<span><span class="sw" style="border-color:${P.blue};border-top-style:dashed"></span>Previous ATH ${rs(c.ath && c.ath.prev_ath)}</span>`];
-        if (e.swing_low_eff) leg.push(`<span><span class="sw" style="border-color:#d97706;border-top-style:dotted"></span>Swing low ${rs(e.swing_low_eff)}</span>`);
-        let html = `<div class="lv-card" style="margin-bottom:12px"><h4>Daily price, last year</h4>
+        const leg = [`<span title="Supertrend (15, 4)"><span class="sw" style="border-color:#16a34a"></span><span class="sw" style="border-color:#dc2626;margin-left:-2px"></span>Supertrend</span>`,
+            `<span title="Zig Zag (5%, 9)"><span class="sw" style="border-color:${P.zz}"></span>Zig Zag</span>`,
+            `<span><span class="sw" style="border-color:${P.blue};border-top-style:dashed"></span>Prev ATH</span>`];
+        if (e.swing_low_eff) leg.push(`<span><span class="sw" style="border-color:#d97706;border-top-style:dotted"></span>Swing low</span>`);
+        let html = `<div class="lv-card" style="margin-bottom:12px"><h4>Price</h4>
             <div class="chartbox"><div class="ohlc" id="ohlc"></div><div id="priceChart"></div></div><div class="chart-legend">${leg.join('')}</div></div>`;
         const small = [];
         if (c.rs_chart && c.rs_chart.length) small.push(`<div class="lv-card"><h4>RS vs Nifty 500</h4><div class="canvas-box"><canvas id="rsChart"></canvas></div></div>`);
         if (c.kind === 'stock' && c.profit && c.profit.quarters.length) small.push(`<div class="lv-card"><h4>Quarterly profit</h4><div class="canvas-box"><canvas id="qChart"></canvas></div></div>`);
-        if (c.kind === 'stock' && c.profit && (c.profit.years.length || c.profit.ttm !== null)) small.push(`<div class="lv-card"><h4>Yearly profit and TTM</h4><div class="canvas-box"><canvas id="aChart"></canvas></div></div>`);
+        if (c.kind === 'stock' && c.profit && (c.profit.years.length || c.profit.ttm !== null)) small.push(`<div class="lv-card"><h4>Yearly profit + TTM</h4><div class="canvas-box"><canvas id="aChart"></canvas></div></div>`);
         return html + (small.length ? `<div class="grid-3">${small.join('')}</div>` : '');
     }
     function destroyCharts() { for (const ch of charts) { try { ch.remove ? ch.remove() : ch.destroy(); } catch (e) { /* gone */ } } charts = []; }
@@ -309,7 +310,6 @@
         // Skeleton handoff: each section fades in where its placeholder was, one after another.
         const parts = [`<div class="grid-2">${checksCard(c)}${scoreCard(c)}</div>`, exitCard(c), chartsHtml(c), facts(c)].filter(Boolean);
         box.innerHTML = parts.map((h, i) => `<div class="lv-in" style="animation-delay:${i * 60}ms">${h}</div>`).join('');
-        const cl = box.querySelector('.clamp'); if (cl) cl.addEventListener('click', () => cl.classList.toggle('open'));
         document.title = `${c.symbol} · Stock Detail`;
         drawCharts(true);
     }

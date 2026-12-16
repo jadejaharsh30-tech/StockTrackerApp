@@ -10,15 +10,16 @@
                     padding: 7px 14px; border-radius: 9px; cursor: pointer; min-height: 36px; }
     .funds button b { color: #fff; }
     .funds button.on { color: #1a3366; } .funds button.on b { color: #1a3366; }
-    .funds button em { font-style: normal; font-weight: 700; color: var(--amber); }
-    .funds button.on em { color: #b45309; }
+    .funds button em { font-style: normal; font-weight: 800; font-size: 0.72rem; color: #1a3366; background: var(--amber);
+                       border-radius: 999px; padding: 0 6px; margin-left: 4px; vertical-align: 1px; }
     .funds button { white-space: nowrap; }
     .funds .glide { position: absolute; z-index: 0; top: 0; left: 0; border-radius: 9px; background: #fff;
                     transition: transform 280ms cubic-bezier(.2,.8,.2,1), width 280ms cubic-bezier(.2,.8,.2,1); }
     .lv-card.flag { border-color: color-mix(in srgb, var(--bad) 35%, var(--border-color)); }
     .lv-card .top { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
     .lv-card .px { font-size: 1.15rem; font-weight: 700; font-variant-numeric: tabular-nums; margin: 4px 0 6px; }
-    .lv-card .ln { font-size: 0.8rem; color: var(--text-muted); }
+    .kv { display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; font-size: 0.8rem; }
+    .kv > span { color: var(--text-muted); } .kv b { font-weight: 600; font-variant-numeric: tabular-nums; }
     .lv-card .chips { display: flex; gap: 4px; flex-wrap: wrap; margin-bottom: 6px; }
     .sc { font-weight: 800; font-size: 0.85rem; margin-left: 6px; }
     .sc.s0 { color: var(--bad); } .sc.s1 { color: #c2410c; } .sc.s2 { color: var(--warn); } .sc.full { color: var(--ok); }
@@ -28,24 +29,21 @@
     .rs-low { color: var(--bad); font-weight: 700; }
 </style>
 {% if public %}
-<div class="public-bar"><span><b>Turtle Wealth</b> · Exit Radar</span><span>Read-only view</span></div>
+<div class="public-bar"><span><b>Turtle Wealth</b></span><span>Read-only</span></div>
 {% endif %}
 <header class="lv-band">
     {% include 'live/_tabs.html' %}
     <div class="lv-dateline" id="dateline"></div>
     <h2 class="lv-head" id="headline">Exit Radar</h2>
-    <p class="lv-stand" id="stand"></p>
     <div class="funds" id="funds"></div>
 </header>
 <div id="problem"></div>
 <div id="body"></div>
-<p class="lv-foot">Refreshes on its own every morning at 08:00 IST from the previous session's close. Click a symbol for its stock page{% if not public %};
-    click a Supertrend or swing-low check to override it{% endif %} · <a href="{{ tabs.how }}">How it works</a></p>
 </div>
 
 <script>
 {
-    const { esc, num, signed, day, longDay, stamp, words, list, hold } = LV;
+    const { esc, num, signed, day, longDay, stamp, hold } = LV;
     const IS_PUBLIC = {{ 'true' if public else 'false' }};
     const STOCK_BASE = {{ stock_base | tojson }};
     const STATE_URL = {{ state_url | tojson }};
@@ -71,36 +69,36 @@
     const isRev = (r, f) => r.overrides && r.overrides[f] && r.overrides[f].status === 'reverted' ? ' rev' : '';
     // Class names for an overridable cell, plus its data attributes when logged in (ends inside the class attribute).
     const edit = (r, field) => IS_PUBLIC || r.error ? isRev(r, field)
-        : `${isRev(r, field)} ed" data-sym="${esc(r.symbol)}" data-field="${field}`;
+        : `${isRev(r, field)} ed" data-sym="${esc(r.symbol)}" data-field="${field}" title="Click to override`;
     function symHtml(r, showNames) {
         let h = `<a class="lv-tk" href="${STOCK_BASE}/${encodeURIComponent(r.symbol)}">${esc(r.symbol)}</a>`;
         if (r.kind === 'etf') h += '<span class="lv-fb ETF">ETF</span>';
         if (r.error) h += `<span class="warn" title="${esc(r.error)}">⚠️</span>`;
-        for (const m of (r.special_missing || [])) h += `<span class="warn" title="${esc(`Yahoo has no candle for the ${m.name} of ${day(m.date)} and none is stored for this stock yet, so its Supertrend and swing low may differ slightly from TradingView.`)}">⚠️</span>`;
+        for (const m of (r.special_missing || [])) h += `<span class="warn" title="${esc(`No ${m.name} candle (${day(m.date)}) stored: Supertrend and swing low may differ slightly from TradingView.`)}">⚠️</span>`;
         if (showNames) h += `<span class="lv-co">${esc(r.name)}</span>`;
         return h;
     }
-    function stLine(r) {
-        if (r.st_dir_eff === null || r.st_dir_eff === undefined) return 'Supertrend: not enough history';
-        return `Supertrend ${num(r.supertrend)}, ${r.st_dir_eff === -1 ? 'positive' : 'negative'}${r.st_since ? ` since ${day(r.st_since)}` : ''}`;
-    }
+    const stArrow = r => r.st_dir_eff === -1 ? '▲' : r.st_dir_eff === 1 ? '▼' : '';
+    const stTip = r => r.st_dir_eff === null || r.st_dir_eff === undefined ? 'Not enough history'
+        : `${r.st_dir_eff === -1 ? 'Positive' : 'Negative'}${r.st_since ? ` since ${day(r.st_since)}` : ''}`;
     function card(r, showNames) {
         const chips = Object.keys(r.scores || {}).map(k => {
             const field = k === 'swing' ? 'swing_low' : k;
             const ed = k === 'profit' ? '' : edit(r, field);
             return `<span class="chip ${r.scores[k] ? '' : 'x'}${ed}">${r.scores[k] ? '✓' : '✗'} ${LABELS[k]}${k === 'profit' ? '' : ovMark(r, field)}</span>`;
         }).join('');
-        const swing = r.swing_low_eff ? `Swing low ${num(r.swing_low_eff)} (${signed(r.swing_pct)})${r.swing_low_date ? `, low of ${day(r.swing_low_date)}` : ''}` : 'No turned swing low yet';
         const p = r.profit || {};
+        const kv = [['Supertrend', `<b title="${esc(stTip(r))}">${num(r.supertrend)} <span class="${r.st_dir_eff === -1 ? 'up' : 'dn'}">${stArrow(r)}</span></b>`],
+                    ['Swing low', r.swing_low_eff ? `<b title="${esc(r.swing_low_date ? 'Low of ' + day(r.swing_low_date) : '')}">${num(r.swing_low_eff)} <span class="${r.swing_pct >= 0 ? 'up' : 'dn'}">${signed(r.swing_pct)}</span></b>` : '<b>–</b>']];
+        if (r.kind === 'stock' && p.quarters) kv.push(['Qtr profit', `<b>${num(p.latest, 0)} vs ${num(p.peak, 0)}</b>`]);
+        kv.push(['RS', `<b class="${r.rs !== null && r.rs < 100 ? 'rs-low' : ''}">${num(r.rs, 1)}</b>`]);
         return `<div class="lv-card flag"><div class="top"><span>${symHtml(r, showNames)}</span><span>${bar(r)}<span class="sc ${scCls(r)}">${r.total}/${r.max_total}</span></span></div>
             <div class="px">${num(r.close)}</div><div class="chips">${chips}</div>
-            <div class="ln">${esc(swing)}</div><div class="ln">${esc(stLine(r))}</div>
-            ${r.kind === 'stock' && p.quarters ? `<div class="ln">Latest quarter ${num(p.latest, 0)} vs peak ${num(p.peak, 0)}</div>` : ''}
-            <div class="ln">RS <span class="${r.rs !== null && r.rs < 100 ? 'rs-low' : ''}">${num(r.rs, 1)}</span></div></div>`;
+            <div class="kv">${kv.map(([k, v]) => `<span>${k}</span>${v}`).join('')}</div></div>`;
     }
-    function healthyRow(r, showNames) {
-        return `<tr><td>${symHtml(r, showNames)}</td><td class="num">${num(r.close)}</td><td>${bar(r)}<span class="sc full">${r.total}/${r.max_total}</span></td>
-            <td class="mid${edit(r, 'supertrend')}" title="${esc(stLine(r))}">${num(r.supertrend)}${ovMark(r, 'supertrend')}</td>
+    function row(r, showNames) {
+        return `<tr><td>${symHtml(r, showNames)}</td><td class="num">${num(r.close)}</td><td>${bar(r)}<span class="sc ${scCls(r)}">${r.total}/${r.max_total}</span></td>
+            <td class="num${edit(r, 'supertrend')}">${num(r.supertrend)} <span class="${r.st_dir_eff === -1 ? 'up' : 'dn'}" title="${esc(stTip(r))}">${stArrow(r)}</span>${ovMark(r, 'supertrend')}</td>
             <td class="num${edit(r, 'swing_low')}">${num(r.swing_low_eff)}${ovMark(r, 'swing_low')}</td>
             <td class="num ${r.swing_pct >= 0 ? 'up' : 'dn'}">${signed(r.swing_pct)}</td>
             <td class="num ${r.rs !== null && r.rs < 100 ? 'rs-low' : ''}">${num(r.rs, 1)}</td></tr>`;
@@ -111,24 +109,16 @@
         return s.funds.find(f => f.code === active);
     }
     function headline(f) {
-        const rated = f.rows.filter(r => r.kind !== 'cash'), flag = rated.filter(r => r.total < r.max_total);
-        if (!rated.length) return [`No ${f.name} holdings yet`, 'Upload the fund holdings under Settings → Lists.'];
-        if (!flag.length) return [`All ${rated.length} ${f.name} holdings are healthy`, 'Every check passes: profit at its high, Supertrend positive, above the swing low.'];
-        const byMiss = {};
-        for (const r of flag) (byMiss[r.max_total - r.total] ||= []).push(r.symbol);
-        const parts = Object.keys(byMiss).sort((a, b) => b - a).map(n => {
-            const syms = byMiss[n], one = syms.length === 1;
-            return n == 1 ? `<b>${esc(list(syms))}</b> ${one ? 'fails one check' : 'fail one each'}`
-                          : `<b>${esc(list(syms))}</b> ${one ? 'fails' : 'fail'} ${words(+n).toLowerCase()} checks`;
-        });
-        return [`${words(flag.length)} ${f.name} ${flag.length === 1 ? 'holding needs' : 'holdings need'} a look`, parts.join('; ') + '.'];
+        const rated = f.rows.filter(r => r.kind !== 'cash'), n = rated.filter(r => r.flagged).length;
+        if (!rated.length) return 'No holdings';
+        return n ? `${n} flagged` : 'None flagged';
     }
 
     function renderFunds(s) {
         fund(s);                                   // settles which fund is showing
         const box = document.getElementById('funds');
         box.innerHTML = '<span class="glide"></span>' + s.funds.map(f => `<button type="button" data-code="${esc(f.code)}" class="${f.code === active ? 'on' : ''}">
-            ${esc(f.name)} <b>${f.rows.filter(r => r.kind !== 'cash').length}</b>${f.counts.flagged ? ` · <em>${f.counts.flagged} flagged</em>` : ''}</button>`).join('');
+            ${esc(f.name)} <b>${f.rows.filter(r => r.kind !== 'cash').length}</b>${f.counts.flagged ? `<em title="${f.counts.flagged} flagged">${f.counts.flagged}</em>` : ''}</button>`).join('');
         box.querySelectorAll('button').forEach(b => b.addEventListener('click', () => {
             active = b.dataset.code;
             try { localStorage.setItem('radarFund', active); } catch (e) { /* ignore */ }
@@ -155,36 +145,34 @@
 
     function renderBody(s) {
         const f = fund(s), box = document.getElementById('body');
-        const [h, st] = headline(f);
-        document.getElementById('headline').textContent = h;
-        document.getElementById('stand').innerHTML = st;
+        document.getElementById('headline').textContent = headline(f);
         const rated = f.rows.filter(r => r.kind !== 'cash');
         // Company names only when every holding in every fund has one, so no fund looks different from another.
         const everyone = (s.funds || []).flatMap(x => x.rows).filter(r => r.kind !== 'cash');
         const showNames = everyone.length > 0 && everyone.every(r => r.name);
-        const flag = rated.filter(r => r.total < r.max_total).map((r, i) => [r, i])
+        // Weakest first, then the fund's own order.
+        const weakest = rows => rows.map((r, i) => [r, i])
             .sort((a, b) => (a[0].total / a[0].max_total - b[0].total / b[0].max_total) || (a[1] - b[1])).map(p => p[0]);
-        const ok = rated.filter(r => r.total === r.max_total);
+        const flag = weakest(rated.filter(r => r.flagged)), rest = weakest(rated.filter(r => !r.flagged));
         const cash = f.rows.filter(r => r.kind === 'cash');
         let html = '';
-        if (flag.length) html += `<div class="lv-sec">Needs a look<small>${flag.length}</small></div><div class="lv-cards lv-in">${flag.map(r => card(r, showNames)).join('')}</div>`;
-        if (ok.length) html += `<div class="lv-sec">Healthy<small>${ok.length}</small></div><div class="lv-wrap lv-in"><table class="lt"><thead><tr><th>Holding</th><th class="num">Close</th>
-            <th>Health · profit, Supertrend, swing</th><th class="mid">Supertrend</th><th class="num">Swing low</th><th class="num">From it</th><th class="num">RS</th></tr></thead>
-            <tbody>${ok.map(r => healthyRow(r, showNames)).join('')}</tbody></table></div>`;
-        if (cash.length) html += `<p class="lv-foot">Cash, not rated: ${cash.map(r => esc(r.symbol)).join(', ')}</p>`;
-        box.innerHTML = rated.length || cash.length ? html : '<div class="lv-empty">No fund holdings yet.</div>';
+        if (flag.length) html += `<div class="lv-sec">Flagged<small>${flag.length}</small></div><div class="lv-cards lv-in">${flag.map(r => card(r, showNames)).join('')}</div>`;
+        if (rest.length) html += `${flag.length ? `<div class="lv-sec">Others<small>${rest.length}</small></div>` : ''}<div class="lv-wrap lv-in"><table class="lt"><thead><tr><th>Holding</th><th class="num">Close</th>
+            <th title="Qtr profit · Supertrend · swing low">Health</th><th class="num">Supertrend</th><th class="num">Swing low</th><th class="num">vs low</th><th class="num">RS</th></tr></thead>
+            <tbody>${rest.map(r => row(r, showNames)).join('')}</tbody></table></div>`;
+        if (cash.length) html += `<p class="lv-foot">Cash: ${cash.map(r => esc(r.symbol)).join(', ')}</p>`;
+        box.innerHTML = rated.length || cash.length ? html : '<div class="lv-empty">No holdings uploaded.</div>';
     }
 
     function renderBand(s) {
         const run = s.run;
-        let pills = '<span class="lv-pill">Daily at 08:00</span>';
-        if (s.running) pills += `<span class="lv-pill busy" title="${esc(s.running.message)}">↻ Updating</span>`;
+        const pills = s.running ? `<span class="lv-pill busy" title="${esc(s.running.message)}">↻ Updating</span>` : '';
         document.getElementById('dateline').innerHTML = pills + (run
-            ? `<span>Close of <b>${longDay(run.session_date)}</b> · refreshed ${(run.finished_at || '').slice(11, 16)} IST · next ${stamp(s.next_refresh)}</span>`
-            : '<span>Not refreshed yet; it runs on its own.</span>');
+            ? `<span title="Refreshed ${esc(stamp(run.finished_at))} IST">Close <b>${longDay(run.session_date)}</b> · next ${stamp(s.next_refresh)}</span>`
+            : '<span>First refresh at 08:00</span>');
         const p = s.problem;
-        let msg = p ? `<div class="lv-note bad">The ${(p.at || '').slice(11, 16)} refresh ${p.status === 'skipped' ? 'was skipped' : 'failed'}${p.message ? ` (${esc(p.message)})` : ''}. Showing the previous readings; it retries on its own.</div>` : '';
-        if (s.reverted) msg += `<div class="lv-note">${s.reverted} override${s.reverted > 1 ? 's were' : ' was'} dropped because the computed value changed (outlined below).</div>`;
+        let msg = p ? `<div class="lv-note bad" title="${esc(p.message || '')}">${(p.at || '').slice(11, 16)} refresh ${p.status === 'skipped' ? 'skipped' : 'failed'}; showing the previous readings.</div>` : '';
+        if (s.reverted) msg += `<div class="lv-note">${s.reverted} override${s.reverted > 1 ? 's' : ''} dropped (outlined): re-check.</div>`;
         document.getElementById('problem').innerHTML = msg;
     }
     function renderAll(s, first) {
@@ -225,7 +213,7 @@
         const pop = document.createElement('div');
         pop.id = 'ovPop'; pop.className = 'lv-pop-menu';
         pop.addEventListener('click', e => e.stopPropagation());
-        let html = `<b>${esc(symbol)}</b> · ${field === 'supertrend' ? 'Supertrend rating' : 'Swing low'}<br>`;
+        let html = `<b>${esc(symbol)}</b> · ${field === 'supertrend' ? 'Supertrend' : 'Swing low'}<br>`;
         if (field === 'supertrend') {
             html += `<span class="muted">Computed: ${row.st_dir === -1 ? 'Positive' : row.st_dir === 1 ? 'Negative' : 'n/a'} (${num(row.supertrend)})</span>
                 <div class="row"><button class="edit-btn" data-v="-1">Set Positive</button><button class="edit-btn" data-v="1">Set Negative</button></div>`;
@@ -234,7 +222,7 @@
                 <div class="row"><input id="ovVal" type="number" step="0.05" value="${o && o.status === 'active' ? o.value : (row.swing_low ?? '')}"><button class="edit-btn" id="ovSet">Set</button></div>`;
         }
         if (o) html += o.status === 'reverted'
-            ? '<div class="row"><span class="muted">Your override was dropped: the computed value changed.</span><button class="edit-btn" id="ovDismiss">Dismiss</button></div>'
+            ? '<div class="row"><span class="muted">Dropped: the computed value changed.</span><button class="edit-btn" id="ovDismiss">Dismiss</button></div>'
             : `<div class="row"><span class="muted">Overridden ${stamp(o.set_at)}.</span><button class="edit-btn" id="ovRemove"></button></div>`;
         pop.innerHTML = html;
         document.body.appendChild(pop);

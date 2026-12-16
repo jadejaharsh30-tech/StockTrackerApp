@@ -26,39 +26,37 @@
     {% include 'live/_tabs.html' %}
     <div class="lv-dateline">Last schedule call <b>{{ sch.tick[:16] if sch.tick else 'none yet' }}</b></div>
     <h2 class="lv-head">Settings</h2>
-    <p class="lv-stand">Everything here runs on its own. The buttons only run something early.</p>
 </header>
 
 {% if not sch.tick %}
-<div class="lv-note">The schedule hasn't called yet, so for now things run only while one of these pages is open.
-    Set up the GitHub Actions schedule to call the tick address below every 15 minutes.</div>
+<div class="lv-note">Schedule not set up yet: jobs run only while a page is open.</div>
 {% endif %}
 
 <div class="panel">
     <h3>Automatic jobs</h3>
     <table class="jobs">
         <tr><th>Job</th><th>When (IST)</th><th>Last</th><th></th></tr>
-        <tr><td><b>Live ATH scan</b></td><td>Weekdays, every 15 min, 09:15 – 16:15</td>
-            <td>{% if scan.run %}{{ scan.run.finished_at[:16] }} · {{ scan.run.hits }} ATH stocks, session {{ scan.run.session_date }}
-                {% if scan.run.awaiting_baseline %}<div class="muted">{{ scan.run.awaiting_baseline }} Profit Manager stock(s) have no ATH baseline yet; the morning job creates them.</div>{% endif %}
+        <tr><td><b>Live scan</b></td><td>Weekdays 09:15–16:15, every 15 min</td>
+            <td>{% if scan.run %}{{ scan.run.finished_at[:16] }} · {{ scan.run.hits }} at ATH
+                {% if scan.run.awaiting_baseline %}<div class="muted" title="The morning job creates them">{{ scan.run.awaiting_baseline }} without a baseline yet</div>{% endif %}
                 {% else %}<span class="muted">Not run yet</span>{% endif %}
-                {% if scan.problem %}<div class="bad">{{ scan.problem.status }} at {{ scan.problem.at[11:16] }}: {{ scan.problem.message }}</div>{% endif %}</td>
+                {% if scan.problem %}<div class="bad" title="{{ scan.problem.message }}">{{ scan.problem.status }} at {{ scan.problem.at[11:16] }}</div>{% endif %}</td>
             <td><button class="edit-btn" data-job="scan">Run now</button></td></tr>
-        <tr><td><b>Exit Radar</b></td><td>Daily, 08:00</td>
-            <td>{% if rad.run %}{{ rad.run.finished_at[:16] }} · close of {{ rad.run.session_date }}{% else %}<span class="muted">Not run yet</span>{% endif %}
-                {% if rad.problem %}<div class="bad">{{ rad.problem.status }} at {{ rad.problem.at[11:16] }}: {{ rad.problem.message }}</div>{% endif %}</td>
+        <tr><td><b>Exit Radar</b></td><td>Daily 08:00</td>
+            <td>{% if rad.run %}{{ rad.run.finished_at[:16] }}{% else %}<span class="muted">Not run yet</span>{% endif %}
+                {% if rad.problem %}<div class="bad" title="{{ rad.problem.message }}">{{ rad.problem.status }} at {{ rad.problem.at[11:16] }}</div>{% endif %}</td>
             <td><button class="edit-btn" data-job="radar">Run now</button></td></tr>
         {% set m = info.jobs.morning %}
-        <tr><td><b>Morning baselines</b></td><td>Weekdays, 08:30</td>
+        <tr><td><b>Baselines</b></td><td>Weekdays 08:30</td>
             <td>{% if m %}{{ m.ran_at[:16] }} · {{ m.seeded }} created, {{ (m.raised or [])|length }} raised
                 {% if m.raised %}<div class="muted">{% for r in m.raised %}{{ r.symbol }} {{ r['from'] }} → {{ r.to }}{{ ', ' if not loop.last }}{% endfor %}</div>{% endif %}
                 {% if m.note %}<div class="muted">{{ m.note }}</div>{% endif %}
                 {% else %}<span class="muted">Not run yet</span>{% endif %}</td>
             <td><button class="edit-btn" data-job="morning">Run now</button></td></tr>
         {% set p = info.jobs.profit %}
-        <tr><td><b>Profit data and flags</b></td><td>Daily, 07:30</td>
+        <tr><td><b>Profit data</b></td><td>Daily 07:30</td>
             <td>{% if p %}{{ (p.finished_at or p.at or '')[:16] }} ·
-                {% if p.status == 'done' %}<span class="ok">done</span>: {{ p.symbols }} companies; {{ p.change_count or 0 }} ATH Profit flag(s) updated
+                {% if p.status == 'done' %}<span class="ok">done</span> · {{ p.change_count or 0 }} flag(s) changed
                 {% elif p.status == 'held' %}<span class="held">flags held for review</span>
                 {% elif p.status == 'running' %}running…
                 {% else %}<span class="bad">failed</span>{% endif %}
@@ -67,36 +65,32 @@
                 {% else %}<span class="muted">Not run yet</span>{% endif %}</td>
             <td><button class="edit-btn" data-job="profit">Run now</button></td></tr>
         {% set cs = info.cards %}
-        <tr><td><b>Stock pages</b></td><td>After each scan and radar refresh</td>
-            <td>{{ cs.cards }} stored · {{ '%.1f'|format(cs.bytes / 1048576) }} MB · kept {{ cs.keep_days }} days</td>
+        <tr><td><b>Stock pages</b></td><td>After each scan / radar</td>
+            <td>{{ cs.cards }} · {{ '%.1f'|format(cs.bytes / 1048576) }} MB</td>
             <td><button class="edit-btn" data-job="cards">Build now</button></td></tr>
     </table>
     <div class="muted" style="font-size: 0.82rem; margin-top: 8px;" id="jobMsg"></div>
 </div>
 
 <div class="panel">
-    <h3>Read-only link for the team</h3>
-    <div class="muted" style="font-size: 0.85rem;">No login. Anyone with it can view the scanner, the radar and the stock pages; nobody can change or search anything.</div>
+    <h3>Read-only link</h3>
     <div class="row"><input type="text" id="shareUrl" readonly>
         <button class="edit-btn" onclick="copyField('shareUrl')">Copy</button>
-        <button class="edit-btn" data-hold="share-token">New link</button></div>
-    <div class="muted" style="font-size: 0.8rem; margin-top: 4px;">New link: press and hold. The current link stops working for everyone who has it.</div>
+        <button class="edit-btn" data-hold="share-token" data-tip="Press and hold. The current link stops working.">New link</button></div>
 </div>
 
 <div class="panel">
     <h3>Schedule</h3>
-    <div class="muted" style="font-size: 0.85rem;">The schedule calls this address every 15 minutes with the key in an <code>X-Live-Key</code> header.</div>
     <div class="row"><input type="text" id="tickUrl" readonly><button class="edit-btn" onclick="copyField('tickUrl')">Copy</button></div>
     <div class="row"><input type="password" id="cronKey" readonly value="{{ cron_key }}">
         <button class="edit-btn" onclick="toggleKey()">Show</button>
         <button class="edit-btn" onclick="copyField('cronKey')">Copy</button>
-        <button class="edit-btn" data-hold="cron-key">New key</button></div>
-    <div class="muted" style="font-size: 0.8rem; margin-top: 4px;">New key: press and hold. The schedule stops working until its secret is updated.</div>
+        <button class="edit-btn" data-hold="cron-key" data-tip="Press and hold. The schedule stops until its secret is updated.">New key</button></div>
 </div>
 
 <div class="panel">
     <h3>Lists</h3>
-    <div style="font-size: 0.88rem;">Profit Manager universe: {% if scan.owner %}<b>{{ scan.owner.username }}</b> ({{ scan.owner.size }} stocks)
+    <div style="font-size: 0.88rem;">Scan list: {% if scan.owner %}<b>{{ scan.owner.username }}</b> ({{ scan.owner.size }} stocks)
         {% if scan.owner.user_id != current_user.id %}<button class="edit-btn" data-hold="owner">Use mine instead</button>{% endif %}{% else %}not set{% endif %}</div>
     <div style="font-size: 0.88rem; margin-top: 4px;">Fund holdings: {{ info.lists.funds.uploaded_at[:10] if info.lists.funds else 'not uploaded' }} ·
         F&amp;O list: {{ info.lists.fno.uploaded_at[:10] if info.lists.fno else 'not uploaded' }}{% if info.lists.fno_due %} <span class="held">(due)</span>{% endif %} ·
@@ -144,7 +138,8 @@
     }
     document.querySelectorAll('[data-job]').forEach(b => b.addEventListener('click', () => runJob(b.dataset.job, b)));
     // Press and hold to confirm, for the three that can't be undone with a click.
-    document.querySelectorAll('[data-hold]').forEach(b => LV.hold(b, b.textContent, () => regenerate(b.dataset.hold)));
+    document.querySelectorAll('[data-hold]').forEach(b => { LV.hold(b, b.textContent, () => regenerate(b.dataset.hold));
+                                                            if (b.dataset.tip) b.title = b.dataset.tip; });
     async function regenerate(action) {
         const d = await (await fetch(`{{ url_for('live.api_settings', action='ACTION') }}`.replace('ACTION', action), { method: 'POST' })).json();
         if (!d.success) { alert(d.error || 'Failed.'); return; }

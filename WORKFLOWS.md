@@ -1017,9 +1017,12 @@ counts as 0, so a data gap rises to the top rather than hiding):
    not used.
 
 ETFs are rated on 2 and 3 only (score out of 2) and are listed after the stocks
-in each fund's table; cash is listed, not rated. The funds sit in sub-tabs
-(WM, GM, PM, each with its flag count), and the chosen tab is remembered per
-browser. RS is the scanners'
+in each fund's table; cash is listed, not rated. **A holding is flagged only at
+a total of 1 or 0** (`radar.FLAG_AT_MOST`, carried on each row as `flagged` so
+the page, the fund counts and the stock page agree): one failed check out of
+three shows in the health bar but doesn't flag it, by the user's rule. The funds
+sit in sub-tabs (WM, GM, PM, each with its flag count), and the chosen tab is
+remembered per browser. RS is the scanners'
 `calculate_rs_outperformance` against `^CRSLDX`, shown (red below 100), never
 scored; if the index can't be fetched the refresh still completes with RS
 blank (no substitute index). Prices are Yahoo's, unadjusted, matching the
@@ -1209,20 +1212,22 @@ next morning wherever the feed has an opinion (symbols with no profit history ar
 never written). Settings shows each day's changes, or why they were held.
 
 **Pages.** Every Turtle Live page opens with the same navy band (`.lv-band` in
-`templates/live/_theme.html`): the tab bar, a dateline, a plain-words headline
-and a short standfirst built from the data, then the information below in
-hairline tables and cards. Chosen by the user to look unlike the colleague's
-app, and kept quiet on purpose so the numbers stay the focus.
-- **Live ATH Scanner**: the headline counts the GO stocks and names them; the band
-  shows scanned / at ATH / GO now / in our funds. One table grouped as GO now,
-  Waiting for a green close above the ATH, and No entry, with ✓ for each of the
-  four checks (Closing, ATH RS, ATH TTM, ATH Qtr), Score x/4, candle and Signal
-  (the existing GO/WAIT/No entry rule). **A stock our funds hold is shaded amber
-  with an amber edge and its fund badges.**
-- **Exit Radar**: the band has a fund switcher (WM/GM/PM) and a headline per fund
-  ("Two GrowthMantra holdings need a look"); holdings failing a check are cards
-  (health bar, ✓/✗ chips, the swing low and Supertrend lines), the healthy ones a
-  table. Cash is listed at the end.
+`templates/live/_theme.html`): the tab bar, a dateline and a short headline, then
+the information below in hairline tables and cards. Chosen by the user to look
+unlike the colleague's app. **Words are kept to a minimum, by the user's
+request**: labels are one or two words, the detail behind a number (dates,
+windows, data sources, why a stock waits) is in its tooltip, and explanations
+live only on How it works. Keep it that way when adding to these pages.
+- **Live ATH Scanner**: headline "3 GO now" / "No GO yet"; the band counts
+  scanned / at ATH / GO / held. One table grouped GO now / Waiting / No entry,
+  with ✓ for each of the four checks (Closing, ATH RS, ATH TTM, ATH Qtr), Score
+  x/4, candle and Category (FUND, PROP, FUND + PROP; the group says GO or
+  waiting). **A stock our funds hold is shaded amber with an amber edge and its
+  fund badges.**
+- **Exit Radar**: the band has a fund switcher (WM/GM/PM, flag count in an amber
+  dot) and the headline "1 flagged" / "None flagged"; flagged holdings are cards
+  (health bar, ✓/✗ chips, Supertrend, swing low, quarter profit and RS), all
+  others one table. Cash is listed at the end.
 - **Company names** are shown only when every row has one (on the radar, every
   holding across all three funds), otherwise symbols only; never on a phone.
 - **No rating words** (Buy, Hold, Sell...) anywhere; the 4-pillar score is a number.
