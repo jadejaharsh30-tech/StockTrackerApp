@@ -420,12 +420,12 @@ def state(public=False):
                 'SELECT symbol, ath_profit, idx_type FROM profit_tracker WHERE user_id = ?', (owner,))}
         funds = holdings_by_symbol(conn)
         sections = _classify(rows, tracker, funds)
-        # Company name and 4-pillar grade from each hit's stock card, once it is built.
+        # Company name from each hit's stock card, once it is built (the page
+        # shows names only when every row has one).
         from .card import summaries
         names = summaries(conn, [r['symbol'] for r in rows])
         for r in rows:
-            info = names.get(r['symbol']) or {}
-            r['name'], r['grade'] = info.get('name'), info.get('grade')
+            r['name'] = (names.get(r['symbol']) or {}).get('name')
 
         # A failed or skipped attempt after the results being shown is worth
         # saying out loud: the page is showing older data, and why.

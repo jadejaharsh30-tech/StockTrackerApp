@@ -5,7 +5,7 @@
 <div class="live-page">
 <style>
     .how { max-width: 900px; }
-    .how h3 { margin: 22px 0 6px; font-size: 1.15rem; }
+    .how h3 { margin: 22px 0 6px; font: 700 1.2rem/1.2 Newsreader, Georgia, serif; }
     .how p, .how li { font-size: 0.92rem; line-height: 1.65; }
     .how ul { padding-left: 20px; margin: 4px 0 8px; }
     .how table { border-collapse: collapse; font-size: 0.88rem; margin: 6px 0 10px; }
@@ -15,23 +15,28 @@
 {% if public %}
 <div class="public-bar"><span><b>Turtle Wealth</b> · How it works</span><span>Read-only view</span></div>
 {% endif %}
-{% include 'live/_tabs.html' %}
+<header class="lv-band">
+    {% include 'live/_tabs.html' %}
+    <h2 class="lv-head">How it works</h2>
+    <p class="lv-stand">Every number on these pages comes from the app's own data and rules. Nothing is written by AI,
+        and no page gives a buy, hold or sell call.</p>
+</header>
 
 <div class="how">
-<h2 class="t-title">How it works</h2>
-<p class="t-sub">Every number on these pages comes from the app's own data and rules. Nothing is written by AI.</p>
 
 <h3>⚡ Live ATH Scanner</h3>
 <ul>
     <li>Checks the Profit Manager list every 15 minutes on weekdays, 09:15 to 16:15 IST, with exactly the EOD ATH
         Scanner's rules. A stock appears once today's high reaches its previous all-time high.</li>
-    <li><b>Total Score</b> adds four checks, 1 each: <b>Closing</b> (close above the previous ATH), <b>ATH RS</b>
+    <li><b>Score</b> adds four checks, 1 each: <b>Closing</b> (close above the previous ATH), <b>ATH RS</b>
         (relative strength against the Nifty 500 at its high), <b>ATH TTM</b> (TTM profit at or above the best
         financial year) and <b>ATH Qtr Profit</b> (latest quarter's profit at its all-time high).</li>
     <li><b>Signal</b> follows the dashboard's rules. FUND needs ATH RS and profit at ATH (Dual); PROP needs ATH RS
         and an F&amp;O stock; a stock with both is FUND + PROP. <b>GO</b> also needs a green candle and a close above
         the ATH; otherwise it's WAIT. Without ATH RS, or with neither profit at ATH nor F&amp;O, it's No entry.</li>
-    <li><b>Rating</b> is the stock's Turtle 4-pillar grade (below).</li>
+    <li>Results are grouped: <b>GO now</b>, <b>Waiting</b> for a green close above the ATH, and <b>No entry</b>.
+        A stock one of our funds already holds is shaded amber with its fund's badge. A ✓ fills in, a price rolls
+        and a new row is highlighted when the next scan changes them.</li>
     <li>Only today's candles count. Before the first trade, on holidays and at weekends the last results stay up,
         marked with their session. After 15:30 the price may not yet be NSE's official close from the closing
         auction, so it's marked provisional; the EOD scan stays the record for the day.</li>
@@ -40,7 +45,8 @@
 
 <h3>🎯 Exit Radar</h3>
 <ul>
-    <li>Every stock and ETF our funds hold, weakest first, rated on three checks, 1 each:
+    <li>Every stock and ETF our funds hold, one fund at a time: holdings failing a check are shown first as cards,
+        the healthy ones in a table below. Each is rated on three checks, 1 each:
         <b>Qtr Profit</b> (latest quarter's profit at its all-time high), <b>Supertrend</b> (15, 4) positive, and
         <b>Swing Low</b>: the close at or above the latest Zig Zag (5%, 9) swing low that the line has turned up
         from. A newer low still open at the end of the line doesn't count until a swing high forms after it.</li>
@@ -56,10 +62,10 @@
 
 <h3>🔎 Stock Detail</h3>
 <ul>
-    <li>One page per stock: the four ATH checks, the Exit Radar's checks for a fund holding, a data card with the
-        Turtle 4-pillar rating, and charts of price, RS and profit.</li>
-    <li>The <b>rating</b> is the Fundamental Analysis page's score out of 100 (Growth 30, Quality 25, Value 20,
-        Technical 25): Strong Buy from 80, Buy from 60, Hold from 40, otherwise Sell.</li>
+    <li>One page per stock: the four ATH checks, the Exit Radar's checks for a fund holding, the Turtle 4-pillar
+        score, key numbers, and charts of price, RS and profit.</li>
+    <li>The <b>4-pillar score</b> is the Fundamental Analysis page's score out of 100 (Growth 30, Quality 25,
+        Value 20, Technical 25), shown as a number with each pillar's share.</li>
     <li>Pages are built on their own: every fund holding's after the morning refresh, and every ATH stock's after the
         scan that finds it. During the day a stock's page takes the latest scan's prices. A page is kept 15 days
         after it was last built, and its fundamentals are reused for 15 days.</li>

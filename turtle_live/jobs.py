@@ -218,6 +218,26 @@ def run_profit_job(trigger='schedule'):
         conn.close()
 
 
+def running(conn):
+    """
+    Which jobs are running right now, with the progress line where there is
+    one; the Settings page's Run now buttons follow this until their job ends.
+    Scan and radar runs are read from their tables (any worker can see them);
+    the other three are held by this process.
+    """
+    scan, rad = engine._running(conn), radar._running(conn)
+    t = _cards_thread['t']
+    profit = get_json(conn, PROFIT_LAST) or {}
+    return {
+        'scan': {'running': bool(scan), 'message': scan['message'] if scan else None},
+        'radar': {'running': bool(rad), 'message': rad['message'] if rad else None},
+        'morning': {'running': baselines._morning_lock.locked(), 'message': None},
+        'profit': {'running': _profit_lock.locked(),
+                   'message': profit.get('note') if profit.get('status') == 'running' else None},
+        'cards': {'running': bool(t and t.is_alive()) or card._build_lock.locked(), 'message': None},
+    }
+
+
 def status(conn):
     """What the Settings page shows about the automatic jobs."""
     return {

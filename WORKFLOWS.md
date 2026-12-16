@@ -36,9 +36,9 @@ flowchart LR
     LIVE --> LIVEDB[("live_runs<br/>live_results")]
     FUNDS[("fund_holdings")] --> RADAR["Exit Radar /live/radar<br/>daily 08:00, Supertrend + Zig Zag"]
     RADAR --> RADARDB[("radar_runs<br/>radar_results")]
-    LIVE -.symbol links.-> CARD["Stock Detail /live/stock/SYMBOL<br/>scanner + radar rules,<br/>4-pillar grade, no AI text"]
+    LIVE -.symbol links.-> CARD["Stock Detail /live/stock/SYMBOL<br/>scanner + radar rules,<br/>4-pillar score, no AI text"]
     RADAR -.symbol links.-> CARD
-    FA -.4-pillar grade.-> CARD
+    FA -.4-pillar score.-> CARD
     SCOREHIST -.only if ath_tracker.db is<br/>separately seeded.-> SECTORDB[("ath_tracker.db<br/>sector_scores etc.")]
     SECTORDB --> SECTORS["/sectors pages<br/>(read-only via SectorAnalytics)"]
 ```
@@ -1134,11 +1134,14 @@ What it shows, and where each number comes from:
   (`radar.compute_symbol` on two years of settled sessions, Muhurat candles
   added), used until the radar has read a new holding and for the chart's
   Supertrend and Zig Zag lines. The test suite pins that the two agree.
-- **Turtle 4-pillar rating**: `get_stock_fundamentals`, the Fundamental Analysis
-  page's own scorer, unchanged: grade (Strong Buy / Buy / Hold / Sell), score out
-  of 100, the four pillars against their weights, the per-metric breakdown, and
-  key numbers (market cap, P/E, P/B, PEG, ROE, net margin, D/E, 52-week range).
-  ETFs aren't rated.
+- **Turtle 4-pillar score**: `get_stock_fundamentals`, the Fundamental Analysis
+  page's own scorer, unchanged: the score out of 100, the four pillars against
+  their weights, and key numbers (market cap, P/E, P/B, ROE, net margin, D/E,
+  52-week range). ETFs aren't scored. **The grade word it also returns (Strong
+  Buy / Buy / Hold / Sell) is never stored or shown in Turtle Live**, by the
+  user's decision: no page makes a buy, hold or sell call. `card.decorate` also
+  strips it from cards an earlier version stored. The Fundamental Analysis page
+  itself still shows its grade; that page is outside Turtle Live.
 - **Badges**: funds holding it, F&O, Profit Manager's ATH Profit flag and the
   category it gives with today's RS verdict, and the stock's verdict in the Live
   ATH Scanner's latest run, if it is in it.
@@ -1169,20 +1172,25 @@ ready for every scan result, use a page for 15 days"):
   and it has no search box. Logged in, a missing card is built on the spot, a
   stock the jobs don't maintain is rebuilt after 15 minutes, and Refresh rebuilds.
 - **Storage**: cards are zlib-compressed JSON (about 30 KB of JSON, 9–11 KB
-  stored). `name`, `grade`, `score` and `session` are copied into columns so the
-  scanner and radar tables can show company names and ratings without unpacking.
+  stored). `name`, `score` and `session` are copied into columns so the scanner
+  and radar tables can show company names without unpacking.
   The bigger cost is outside the card: the first card for a stock fills
   Fundamental Analysis' own caches (`stock_fundamental_cache` ~41 KB and
   `stock_history_cache` ~49 KB per stock in the real database, one row per stock,
   never pruned). Typical total: 150–250 cards, about 2–3 MB of cards plus
   15–25 MB of those caches; the worst case (every Profit Manager stock) under 100 MB.
 
-The page itself follows the colleague's layout: the name with its x/4 ATH score,
-four check cards, the Exit Radar's three for a holding, a data card in the
-place of the research note (rating, funds, signal, sector, key numbers,
-Yahoo's business description, data basis), then the four charts.
+The page: the navy band holds the symbol (in the HTML from the first paint),
+the company name under it when Yahoo has one, the x/4 ATH score in amber, the
+price with today's change and the distance from the ATH, the live signal, the
+fund badges and, logged in, Refresh. Below it, in cards: the ATH checks in words
+with their numbers, the 4-pillar score with a bar per pillar, the Exit Radar's
+checks for a holding, the price chart, then RS and the two profit charts side by
+side, and one line of key numbers, the business description (folded) and the data
+basis. Grey placeholders hold each section's place while the card loads and the
+sections fade in where they stood.
 
-### 8.7 Automation and the simple layout
+### 8.7 Automation and the page layout
 
 **One clock** (`turtle_live/jobs.py`). `tick()` checks each job's own "due" rule
 and starts what is due, so extra calls are harmless and a missed call is made up
@@ -1200,13 +1208,37 @@ Auto-applying the profit flags means a hand-set `ath_profit` is overwritten the
 next morning wherever the feed has an opinion (symbols with no profit history are
 never written). Settings shows each day's changes, or why they were held.
 
-**Pages.** The scanner, radar and stock pages follow the colleague's app: a
-title, one status line (pills plus "Updated … · next …"), number tiles, plain
-tables whose 0/1 cells are shaded. Explanations moved to **How it works**
-(`/live/how`, also on the read-only link) and controls to **Settings**
-(`/live/settings`, logged in: the jobs' last results with a Run now button
-each, stock-page storage, the read-only link, the scheduler key and tick
-address, lists, run logs). The scanner's Total Score is the same four checks as
-the stock page (Closing, ATH RS, ATH TTM, ATH Qtr Profit); Signal is the
-existing GO/WAIT/No entry rule; Rating and Company come from the stock cards.
-The radar's fund tiles are its WM/GM/PM tabs.
+**Pages.** Every Turtle Live page opens with the same navy band (`.lv-band` in
+`templates/live/_theme.html`): the tab bar, a dateline, a plain-words headline
+and a short standfirst built from the data, then the information below in
+hairline tables and cards. Chosen by the user to look unlike the colleague's
+app, and kept quiet on purpose so the numbers stay the focus.
+- **Live ATH Scanner**: the headline counts the GO stocks and names them; the band
+  shows scanned / at ATH / GO now / in our funds. One table grouped as GO now,
+  Waiting for a green close above the ATH, and No entry, with ✓ for each of the
+  four checks (Closing, ATH RS, ATH TTM, ATH Qtr), Score x/4, candle and Signal
+  (the existing GO/WAIT/No entry rule). **A stock our funds hold is shaded amber
+  with an amber edge and its fund badges.**
+- **Exit Radar**: the band has a fund switcher (WM/GM/PM) and a headline per fund
+  ("Two GrowthMantra holdings need a look"); holdings failing a check are cards
+  (health bar, ✓/✗ chips, the swing low and Supertrend lines), the healthy ones a
+  table. Cash is listed at the end.
+- **Company names** are shown only when every row has one (on the radar, every
+  holding across all three funds), otherwise symbols only; never on a phone.
+- **No rating words** (Buy, Hold, Sell...) anywhere; the 4-pillar score is a number.
+- Explanations live on **How it works** (`/live/how`, also on the read-only link)
+  and controls on **Settings** (`/live/settings`, logged in: the jobs' last
+  results with a Run now button each, stock-page storage, the read-only link, the
+  scheduler key and tick address, lists, run logs). Search is the 🔍 in the
+  logged-in tab bar; the read-only link has none.
+
+**Motion** (all off under `prefers-reduced-motion`): on the scanner a new row is
+highlighted, a moved close rolls and flashes green or red, a check that turns ✓
+fills in and a changed score pops, and a ring counts down to the next scan; the
+radar's fund highlight glides between funds and an override's popover opens from
+the clicked cell; the stock page hands off from placeholders; Refresh and the
+Settings Run now buttons turn into the progress of what they started (Settings
+follows `GET /live/api/jobs`, which reports each job running or not, until it
+ends, then reloads); New link, New key, Use mine instead and Remove override need
+a press and hold; moving between tabs keeps the band in place
+(`@view-transition`, where the browser supports it).

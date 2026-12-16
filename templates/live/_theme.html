@@ -1,10 +1,18 @@
 {#
-  Palette for the Turtle Live pages. base.html never defines --card-bg,
-  --border-color, --text-color, --text-muted or --hover-bg (older pages use them
-  and silently get nothing), so this module defines them for itself, scoped to
-  .live-page so no other page changes. --white-color is the card colour in both
-  themes (base.html makes it dark in dark mode).
+  Shared look for the Turtle Live pages.
+
+  Palette: base.html never defines --card-bg, --border-color, --text-color,
+  --text-muted or --hover-bg (older pages use them and silently get nothing),
+  so this module defines them for itself, scoped to .live-page so no other page
+  changes. --white-color is the card colour in both themes.
+
+  Layout: every page opens with a navy band (.lv-band) holding the tab bar, a
+  dateline, a plain-words headline and the counts; the information sits below
+  in hairline tables and cards. Motion is short, only marks what changed, and is
+  off under prefers-reduced-motion. LV (script below) holds the helpers the
+  pages share: formatting, hold-to-confirm and button-to-progress.
 #}
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Newsreader:opsz,wght@6..72,600;6..72,700&display=swap">
 <style>
     .live-page {
         --card-bg: var(--white-color);
@@ -12,9 +20,17 @@
         --text-color: hsl(222, 35%, 18%);
         --text-muted: hsl(215, 14%, 46%);
         --hover-bg: hsl(214, 40%, 96%);
+        --faint: hsl(215, 14%, 70%);
         --fund-wm: #991b1b;
         --fund-gm: #166534;
         --fund-pm: #1e293b;
+        --navy: #1a3366;
+        --navy-2: #24447f;
+        --amber: #f2b230;
+        --held-bg: rgba(242, 178, 48, 0.10);
+        --ok: #15803d; --ok-bg: rgba(22, 163, 74, 0.12);
+        --bad: #b91c1c; --bad-bg: rgba(220, 38, 38, 0.09);
+        --warn: #a16207; --warn-bg: rgba(234, 179, 8, 0.14);
         color: var(--text-color);
     }
     [data-theme="dark"] .live-page {
@@ -22,77 +38,220 @@
         --text-color: hsl(215, 25%, 90%);
         --text-muted: hsl(215, 15%, 66%);
         --hover-bg: hsl(220, 25%, 19%);
+        --faint: hsl(215, 12%, 42%);
         --fund-wm: #fca5a5;
         --fund-gm: #86efac;
         --fund-pm: #e2e8f0;
+        --navy: #13254d;
+        --navy-2: #1b3364;
+        --held-bg: rgba(242, 178, 48, 0.09);
+        --ok: #4ade80; --ok-bg: rgba(74, 222, 128, 0.12);
+        --bad: #f87171; --bad-bg: rgba(248, 113, 113, 0.10);
+        --warn: #facc15; --warn-bg: rgba(250, 204, 21, 0.10);
     }
-    .live-tabs { display: flex; gap: 4px; flex-wrap: wrap; margin: 0 0 14px;
-                 border-bottom: 1px solid var(--border-color); }
-    .live-tabs a { padding: 7px 14px; border-radius: 8px 8px 0 0; text-decoration: none;
-                   color: var(--text-muted); font-weight: 600; font-size: 0.9rem;
-                   border: 1px solid transparent; border-bottom: none; margin-bottom: -1px; }
-    .live-tabs a:hover { color: var(--text-color); background: var(--hover-bg); }
-    .live-tabs a.on { color: var(--text-color); background: var(--card-bg);
-                      border-color: var(--border-color); }
-
-    /* The simple layout shared by the three pages: a title, one status line,
-       a row of number tiles, then plain tables whose 0/1 cells are shaded. */
-    .live-page .t-title { margin: 6px 0 2px; font-size: 1.7rem; }
-    .live-page .t-sub { color: var(--text-muted); margin: 0 0 12px; font-size: 0.92rem; }
-    .t-status { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 0 0 16px;
-                font-size: 0.88rem; color: var(--text-muted); }
-    .t-status b { color: var(--text-color); }
-    .pill { padding: 3px 11px; border-radius: 999px; font-size: 0.82rem; font-weight: 600;
-            border: 1px solid var(--border-color); background: var(--card-bg); color: var(--text-color); }
-    .pill.open { background: #dcfce7; color: #166534; border-color: #86efac; }
-    .pill.blue { background: #dbeafe; color: #1e40af; border-color: #93c5fd; }
-    .pill.amber { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
-    .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin-bottom: 22px; }
-    .tile { background: var(--card-bg); border: 1px solid var(--border-color); border-radius: 12px; padding: 12px 16px;
-            color: var(--text-color); text-align: left; font: inherit; }
-    .tile .label { font-size: 0.86rem; color: var(--text-muted); }
-    .tile .value { font-size: 2rem; font-weight: 600; line-height: 1.25; font-variant-numeric: tabular-nums; }
-    .tile .value small { font-size: 0.9rem; color: var(--text-muted); font-weight: 500; }
-    button.tile { cursor: pointer; }
-    button.tile:hover { background: var(--hover-bg); }
-    button.tile.on { border-color: var(--secondary-color); box-shadow: inset 0 0 0 1px var(--secondary-color); }
-    .t-section { margin: 0 0 8px; font-size: 1.3rem; }
-    .t-section .muted { font-weight: 500; }
-    .t-wrap { overflow-x: auto; background: var(--card-bg); border: 1px solid var(--border-color);
-              border-radius: 12px; margin-bottom: 26px; }
-    table.tw { width: 100%; border-collapse: collapse; font-size: 0.88rem; }
-    table.tw th { text-align: left; padding: 9px 10px; font-weight: 600; font-size: 0.82rem; white-space: nowrap;
-                  color: var(--text-muted); background: var(--hover-bg); border-bottom: 1px solid var(--border-color);
-                  cursor: pointer; user-select: none; text-transform: none; letter-spacing: normal; }
-    /* base.html gives every form a card and every th a dark uppercase bar; not here. */
+    .live-page .muted { color: var(--text-muted); }
     .live-page form { background: none; border: none; box-shadow: none; padding: 0; backdrop-filter: none; }
     .live-page th { text-transform: none; letter-spacing: normal; }
-    table.tw td { padding: 8px 10px; border-bottom: 1px solid var(--border-color); white-space: nowrap; }
-    table.tw tr:last-child td { border-bottom: none; }
-    table.tw .num { text-align: right; font-variant-numeric: tabular-nums; }
-    table.tw .mid { text-align: center; }
-    table.tw td.b1 { background: rgba(22, 163, 74, 0.13); color: #166534; font-weight: 700; text-align: center; }
-    table.tw td.b0 { color: var(--text-muted); text-align: center; }
-    [data-theme="dark"] table.tw td.b1 { background: rgba(74, 222, 128, 0.14); color: #86efac; }
-    table.tw td.na { color: var(--text-muted); text-align: center; }
-    table.tw td.company { color: var(--text-muted); max-width: 210px; overflow: hidden; text-overflow: ellipsis; }
-    a.sym { color: inherit; text-decoration: none; font-weight: 700; }
-    a.sym:hover { text-decoration: underline; }
-    .fb { display: inline-block; margin-left: 4px; padding: 0 5px; border-radius: 4px; font-size: 0.68rem;
-          font-weight: 700; vertical-align: middle; border: 1px solid currentColor; color: var(--text-muted); }
-    .fb.WM { color: var(--fund-wm); } .fb.GM { color: var(--fund-gm); } .fb.PM { color: var(--fund-pm); }
-    .sig { font-weight: 700; } .sig.go { color: #15803d; } .sig.wait { color: #a16207; } .sig.no { color: var(--text-muted); font-weight: 500; }
-    [data-theme="dark"] .sig.go { color: #4ade80; } [data-theme="dark"] .sig.wait { color: #facc15; }
-    .grade-s { font-weight: 700; } .grade-s.g-strong, .grade-s.g-buy { color: #15803d; }
-    .grade-s.g-hold { color: #a16207; } .grade-s.g-sell { color: #b91c1c; }
-    [data-theme="dark"] .grade-s.g-strong, [data-theme="dark"] .grade-s.g-buy { color: #4ade80; }
-    [data-theme="dark"] .grade-s.g-hold { color: #facc15; } [data-theme="dark"] .grade-s.g-sell { color: #f87171; }
-    .t-note { margin: 0 0 14px; padding: 8px 12px; border-radius: 8px; font-size: 0.86rem;
-              background: #fef3c7; color: #92400e; border: 1px solid #fcd34d; }
-    .t-note.bad { background: #fee2e2; color: #991b1b; border-color: #fca5a5; }
-    .t-foot { color: var(--text-muted); font-size: 0.84rem; margin: -10px 0 20px; }
-    .t-foot a { color: var(--primary-color); }
-    .t-empty { padding: 22px; text-align: center; color: var(--text-muted); }
     .public-bar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;
                   font-size: 0.85rem; color: var(--text-muted); }
+
+    /* ---------- the band ---------- */
+    .lv-band { background: linear-gradient(135deg, var(--navy), var(--navy-2)); color: #fff; border-radius: 16px;
+               padding: 14px 22px 18px; margin-bottom: 18px; view-transition-name: lv-band; }
+    .lv-tabs { display: flex; gap: 4px; flex-wrap: wrap; align-items: center; margin: 0 0 14px; position: relative; }
+    .lv-tabs a { position: relative; padding: 6px 12px; border-radius: 999px; font-size: 0.86rem; color: #c7d2ea;
+                 text-decoration: none; }
+    .lv-tabs a:hover { color: #fff; background: rgba(255, 255, 255, 0.08); }
+    .lv-tabs a.on { color: #fff; font-weight: 600; background: rgba(255, 255, 255, 0.16); view-transition-name: lv-tab; }
+    .lv-dateline { font-size: 0.82rem; color: #c7d2ea; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+    .lv-dateline b { color: #fff; font-weight: 600; }
+    .lv-head { font: 700 clamp(1.5rem, 3vw, 2rem)/1.15 Newsreader, Georgia, serif; margin: 6px 0 8px; color: #fff;
+                letter-spacing: -0.01em; padding-bottom: 8px; border-bottom: 1px solid rgba(255, 255, 255, 0.2); }
+    .lv-stand { color: #dbe4f5; font-size: 0.95rem; margin: 0; max-width: 80ch; }
+    .lv-stand b { color: #fff; }
+    .lv-nums { display: flex; gap: 26px; flex-wrap: wrap; margin-top: 12px; }
+    .lv-nums div { font-size: 0.78rem; color: #c7d2ea; }
+    .lv-nums b { display: block; font-size: 1.45rem; color: #fff; font-weight: 800; line-height: 1.1; font-variant-numeric: tabular-nums; }
+    .lv-nums .ac b { color: var(--amber); }
+    .lv-pill { display: inline-flex; align-items: center; gap: 6px; border-radius: 999px; padding: 2px 10px;
+               font-size: 0.78rem; font-weight: 600; background: rgba(255, 255, 255, 0.12); color: #fff; }
+    .lv-pill.open { background: rgba(74, 222, 128, 0.18); color: #bbf7d0; }
+    .lv-pill.busy { background: linear-gradient(90deg, rgba(147,197,253,.25), rgba(219,234,254,.45), rgba(147,197,253,.25));
+                    background-size: 200% 100%; color: #fff; animation: lv-shimmer 1.1s linear infinite; }
+    .lv-dot { width: 7px; height: 7px; border-radius: 50%; background: #4ade80; position: relative; }
+    .lv-dot::after { content: ""; position: absolute; inset: 0; border-radius: 50%; animation: lv-breathe 2s ease-out infinite; }
+    @keyframes lv-breathe { 0% { box-shadow: 0 0 0 0 rgba(74, 222, 128, 0.6); } 100% { box-shadow: 0 0 0 7px rgba(74, 222, 128, 0); } }
+    .lv-ring { width: 14px; height: 14px; transform: rotate(-90deg); vertical-align: -2px; }
+    .lv-ring circle { fill: none; stroke-width: 3; }
+    .lv-ring .tr { stroke: rgba(255, 255, 255, 0.25); } .lv-ring .lf { stroke: #fff; stroke-dasharray: 37.7; transition: stroke-dashoffset 1s linear; }
+    .lv-fb { display: inline-block; margin-left: 5px; padding: 0 6px; border-radius: 5px; font-size: 0.7rem; font-weight: 700;
+             vertical-align: 1px; color: #fff; }
+    .lv-fb.WM { background: #991b1b; } .lv-fb.GM { background: #166534; } .lv-fb.PM { background: #334155; }
+    .lv-fb.FNO { background: none; color: var(--text-muted); border: 1px solid currentColor; font-weight: 600; }
+    .lv-fb.ETF { background: none; color: var(--text-muted); border: 1px solid currentColor; font-weight: 600; }
+
+    /* search expand (logged in) */
+    .lv-search { margin-left: auto; display: flex; align-items: center; border-radius: 999px; transition: background 200ms; }
+    .lv-search button { min-height: 32px; width: 34px; padding: 0; border: 0; background: none; color: #fff; font-size: 0.95rem; cursor: pointer; }
+    .lv-search input { width: 0; padding: 0; border: 0; background: none; color: #fff; font: 600 0.9rem Inter, sans-serif;
+                       text-transform: uppercase; transition: width 240ms cubic-bezier(.2,.8,.2,1), padding 240ms; }
+    .lv-search input::placeholder { color: #c7d2ea; text-transform: none; font-weight: 400; }
+    .lv-search input:focus { outline: none; }
+    .lv-search.open { background: rgba(255, 255, 255, 0.14); }
+    .lv-search.open input { width: 150px; padding: 0 12px 0 0; }
+
+    /* ---------- body ---------- */
+    .lv-sec { font: 700 1.15rem/1.2 Newsreader, Georgia, serif; margin: 20px 0 6px; display: flex; gap: 8px; align-items: baseline; }
+    .lv-sec small { font: 500 0.82rem Inter, sans-serif; color: var(--text-muted); }
+    .lv-wrap { overflow-x: auto; }
+    table.lt { width: 100%; border-collapse: collapse; font-size: 0.88rem; }
+    table.lt th { text-align: left; font-size: 0.76rem; color: var(--text-muted); font-weight: 600; padding: 6px 8px;
+                  border-bottom: 1px solid var(--text-color); background: none; white-space: nowrap; }
+    table.lt td { padding: 8px 8px; border-bottom: 1px solid var(--border-color); white-space: nowrap; }
+    table.lt .num { text-align: right; font-variant-numeric: tabular-nums; }
+    table.lt .mid { text-align: center; }
+    table.lt tr.grp td { border-bottom: 1px solid var(--text-color); padding: 14px 8px 4px;
+                         font: 700 1rem Newsreader, Georgia, serif; color: var(--text-color); background: none; }
+    table.lt tr.grp td small { font: 500 0.8rem Inter, sans-serif; color: var(--text-muted); margin-left: 6px; }
+    table.lt tr.held td { background: var(--held-bg); }
+    table.lt tr.held td:first-child { box-shadow: inset 3px 0 0 var(--amber); }
+    table.lt a.tk, a.lv-tk { color: inherit; text-decoration: none; font-weight: 700; }
+    table.lt a.tk:hover, a.lv-tk:hover { text-decoration: underline; }
+    .lv-co { color: var(--text-muted); margin-left: 6px; font-size: 0.84rem; }
+    .ck { color: var(--ok); font-weight: 800; text-align: center; }
+    .cx { color: var(--faint); text-align: center; }   /* colour, not opacity: opacity would fade a held row's shading too */
+    .cr { color: var(--bad); font-weight: 800; text-align: center; }
+    .up { color: var(--ok); } .dn { color: var(--bad); }
+    .sig-go { color: var(--ok); font-weight: 700; } .sig-wait { color: var(--warn); font-weight: 700; } .sig-no { color: var(--text-muted); }
+    .lv-foot { color: var(--text-muted); font-size: 0.82rem; margin: 14px 0 6px; }
+    .lv-foot a { color: var(--primary-color); }
+    .lv-note { margin: 0 0 12px; padding: 8px 12px; border-radius: 8px; font-size: 0.86rem;
+               background: #fef3c7; color: #92400e; border: 1px solid #fcd34d; }
+    .lv-note.bad { background: #fee2e2; color: #991b1b; border-color: #fca5a5; }
+    .lv-empty { padding: 22px; text-align: center; color: var(--text-muted); }
+    .lv-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 250px), 1fr)); gap: 12px; }
+    .lv-card { background: var(--card-bg); border: 1px solid var(--border-color); border-radius: 14px; padding: 12px 14px; }
+    .lv-card h4 { margin: 0 0 6px; font-size: 0.92rem; }
+    .chip { display: inline-block; border-radius: 6px; padding: 1px 7px; font-size: 0.76rem; font-weight: 600;
+            background: var(--ok-bg); color: var(--ok); }
+    .chip.x { background: var(--bad-bg); color: var(--bad); }
+    .chip.na { background: var(--hover-bg); color: var(--text-muted); }
+    .hbar { display: inline-flex; gap: 3px; vertical-align: middle; }
+    .hbar i { width: 18px; height: 7px; border-radius: 3px; background: #16a34a; }
+    .hbar i.r { background: #dc2626; } .hbar i.na { background: var(--border-color); }
+
+    /* ---------- motion ---------- */
+    @keyframes lv-shimmer { to { background-position: -200% 0; } }
+    tr.lv-new td { animation: lv-rowin 260ms cubic-bezier(.2,.8,.2,1) both, lv-hl 2600ms ease-out both; }
+    @keyframes lv-rowin { from { opacity: 0; transform: translateY(-6px); } }
+    @keyframes lv-hl { 0%, 25% { background: rgba(37, 99, 235, 0.16); } }
+    .lv-flash-up { animation: lv-fu 1300ms ease-out; } .lv-flash-dn { animation: lv-fd 1300ms ease-out; }
+    @keyframes lv-fu { 0% { background: rgba(22, 163, 74, 0.28); } }
+    @keyframes lv-fd { 0% { background: rgba(220, 38, 38, 0.24); } }
+    .lv-roll { display: inline-block; animation: lv-roll 260ms cubic-bezier(.2,.8,.2,1); }
+    @keyframes lv-roll { from { transform: translateY(60%); opacity: 0; } }
+    .lv-fill { display: inline-block; animation: lv-fillin 260ms cubic-bezier(.2,.8,.2,1); }
+    @keyframes lv-fillin { from { transform: scale(0); } }
+    .lv-pop { display: inline-block; animation: lv-pop 380ms cubic-bezier(.34,1.56,.64,1); }
+    @keyframes lv-pop { 45% { transform: scale(1.3); } }
+    .lv-in { animation: lv-handoff 260ms ease-out both; }
+    @keyframes lv-handoff { from { opacity: 0; transform: translateY(4px); } }
+    .lv-sk { background: linear-gradient(90deg, var(--hover-bg), var(--card-bg), var(--hover-bg)); background-size: 200% 100%;
+             animation: lv-shimmer 1.1s linear infinite; border-radius: 10px; }
+    /* hold to confirm */
+    .lv-hold { position: relative; overflow: hidden; user-select: none; -webkit-user-select: none; touch-action: none; }
+    .lv-hold .hf { position: absolute; inset: 0; background: rgba(220, 38, 38, 0.22); transform-origin: left; transform: scaleX(0); pointer-events: none; }
+    .lv-hold .hl { position: relative; }
+    /* button to progress */
+    .lv-prog { position: relative; overflow: hidden; transition: min-width 220ms cubic-bezier(.2,.8,.2,1); }
+    .lv-prog .pb { position: absolute; left: 0; top: 0; bottom: 0; width: 40%; background: rgba(37, 99, 235, 0.22);
+                   animation: lv-indet 1.2s ease-in-out infinite; pointer-events: none; }
+    @keyframes lv-indet { 0% { transform: translateX(-100%); } 100% { transform: translateX(260%); } }
+    .lv-prog .pl { position: relative; }
+    .lv-prog.done { background: var(--ok-bg) !important; color: var(--ok) !important; border-color: var(--ok) !important; }
+    /* origin-aware popover */
+    .lv-pop-menu { position: absolute; z-index: 50; background: var(--card-bg); border: 1px solid var(--border-color);
+                   border-radius: 10px; padding: 10px 12px; box-shadow: 0 8px 24px rgba(0,0,0,0.18); font-size: 0.84rem;
+                   max-width: 320px; color: var(--text-color); transform: scale(0.6); opacity: 0;
+                   transition: transform 180ms cubic-bezier(.2,.8,.2,1), opacity 140ms; }
+    .lv-pop-menu.on { transform: none; opacity: 1; }
+    .lv-pop-menu .row { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; align-items: center; }
+    .lv-pop-menu input { width: 110px; padding: 4px 6px; border-radius: 6px; border: 1px solid var(--border-color);
+                         background: var(--bg-color); color: var(--text-color); }
+
+    /* moving between Turtle Live pages: the band stays, the active tab glides */
+    @view-transition { navigation: auto; }
+    ::view-transition-group(lv-tab) { animation-duration: 280ms; animation-timing-function: cubic-bezier(.2,.8,.2,1); }
+    ::view-transition-old(root), ::view-transition-new(root) { animation-duration: 180ms; }
+
+    @media (max-width: 600px) {
+        .lv-band { padding: 12px 14px 14px; border-radius: 12px; }
+        .lv-tabs { gap: 2px; margin-bottom: 10px; }
+        .lv-tabs a { padding: 5px 9px; font-size: 0.8rem; }
+        .lv-co { display: none; }       /* symbols only on a phone, so the numbers stay in view */
+        .lv-nums { gap: 16px; } .lv-nums b { font-size: 1.2rem; }
+        .lv-search.open input { width: 110px; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+        .live-page *, .live-page *::before, .live-page *::after { animation: none !important; transition: none !important; }
+        @view-transition { navigation: none; }
+    }
 </style>
+<script>
+window.LV = window.LV || (() => {
+    const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+    const MONTHS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+    const DAYS = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+    const day = iso => { if (!iso) return ''; const [y, m, d] = iso.split('-').map(Number); return `${d} ${MONTHS[m - 1]} ${y}`; };
+    const longDay = iso => { if (!iso) return ''; const [y, m, d] = iso.split('-').map(Number);
+                             return `${DAYS[new Date(Date.UTC(y, m - 1, d)).getUTCDay()]} ${d} ${MONTHS[m - 1]}`; };
+    const stamp = s => { const m = /^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2})/.exec(s || ''); return m ? `${Number(m[3])} ${MONTHS[Number(m[2]) - 1]}, ${m[4]}:${m[5]}` : ''; };
+    const num = (v, d = 2) => v === null || v === undefined || v === '' || Number.isNaN(+v) ? '–'
+        : Number(v).toLocaleString('en-IN', { minimumFractionDigits: d, maximumFractionDigits: d });
+    const signed = (v, d = 2) => v === null || v === undefined ? '–' : `${v > 0 ? '+' : ''}${num(v, d)}%`;
+    const words = n => ['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten'][n] || String(n);
+    const list = a => a.length < 2 ? a.join('') : `${a.slice(0, -1).join(', ')} and ${a[a.length - 1]}`;
+
+    // Hold to confirm: the action runs only after the button is held for `ms`.
+    function hold(btn, label, onConfirm, ms = 1200) {
+        btn.classList.add('lv-hold');
+        btn.innerHTML = `<span class="hf"></span><span class="hl">${esc(label)}</span>`;
+        btn.title = 'Press and hold to confirm';
+        const hf = btn.querySelector('.hf');
+        let t = null;
+        const start = e => {
+            if (e) e.preventDefault();
+            if (t) return;
+            hf.style.transition = `transform ${reduce ? 0 : ms}ms linear`; hf.style.transform = 'scaleX(1)';
+            t = setTimeout(() => { t = null; hf.style.transition = 'none'; hf.style.transform = 'scaleX(0)'; onConfirm(); }, reduce ? 0 : ms);
+        };
+        const cancel = () => { if (!t) return; clearTimeout(t); t = null;
+            hf.style.transition = 'transform 200ms ease-out'; hf.style.transform = 'scaleX(0)'; };
+        btn.addEventListener('pointerdown', start);
+        ['pointerup', 'pointerleave', 'pointercancel'].forEach(ev => btn.addEventListener(ev, cancel));
+        btn.addEventListener('keydown', e => { if ((e.key === ' ' || e.key === 'Enter') && !e.repeat) start(e); });
+        btn.addEventListener('keyup', e => { if (e.key === ' ' || e.key === 'Enter') cancel(); });
+        btn.addEventListener('click', e => e.preventDefault());
+    }
+
+    // Button to progress: the pressed button becomes the progress of what it started.
+    function progress(btn) {
+        const original = btn.innerHTML, width = btn.offsetWidth;
+        btn.classList.add('lv-prog'); btn.disabled = true;
+        btn.style.minWidth = Math.max(width, 220) + 'px';
+        btn.innerHTML = '<span class="pb"></span><span class="pl">Starting…</span>';
+        const pl = () => btn.querySelector('.pl');
+        return {
+            update: msg => { if (pl()) pl().textContent = msg; },
+            done: (msg, ok = true) => {
+                btn.innerHTML = `<span class="pl">${ok ? '✓ ' : ''}${esc(msg)}</span>`;
+                if (ok) btn.classList.add('done');
+                setTimeout(() => { btn.classList.remove('lv-prog', 'done'); btn.innerHTML = original;
+                                   btn.disabled = false; btn.style.minWidth = ''; }, 2500);
+            },
+        };
+    }
+    return { reduce, esc, day, longDay, stamp, num, signed, words, list, hold, progress };
+})();
+</script>

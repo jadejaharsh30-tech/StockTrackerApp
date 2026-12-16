@@ -11,8 +11,10 @@ one of our rules applied to one.
                (profit_scanner.classify_symbol). The green candle is shown too.
   exit checks  for a fund holding, the Exit Radar's own latest reading,
                overrides included.
-  rating       the Turtle 4-pillar grade from Fundamental Analysis
-               (get_stock_fundamentals): score out of 100, grade, pillars.
+  rating       the Turtle 4-pillar score from Fundamental Analysis
+               (get_stock_fundamentals): score out of 100 and its pillars.
+               Fundamental Analysis also names a grade (Buy, Hold...); it is
+               deliberately left out, since these pages make no such calls.
   charts       about a year of daily candles with the previous ATH, Supertrend,
                the Zig Zag line and the swing low; RS against the Nifty 500
                rebased to 100 at the window's anchor; quarterly and yearly
@@ -262,7 +264,7 @@ def _exit_and_overlays(symbol, kind, frame, nifty, now):
 
 
 def _rating_part(symbol, kind):
-    """The 4-pillar grade and Yahoo's company details, via Fundamental Analysis."""
+    """The 4-pillar score and Yahoo's company details, via Fundamental Analysis."""
     try:
         from fundamental_analysis import data_manager, get_stock_fundamentals
     except Exception as e:
@@ -297,7 +299,7 @@ def _rating_part(symbol, kind):
 
     weights = fd.get('weights_used') or {}
     rating = {
-        'score': fd.get('health_score'), 'grade': fd.get('grade'),
+        'score': fd.get('health_score'),
         'pillars': [{'key': key, 'label': label, 'score': (fd.get('pillar_scores') or {}).get(key),
                      'weight': weights.get(key)} for key, label in PILLARS],
         'breakdown': [{'label': label, 'items': (fd.get('score_breakdown') or {}).get(key, [])}
@@ -395,11 +397,11 @@ def save(card):
     conn = get_db()
     try:
         conn.execute(
-            'INSERT OR REPLACE INTO stock_cards (symbol, built_epoch, session, profile_epoch, name, grade, score, data) '
-            'VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+            'INSERT OR REPLACE INTO stock_cards (symbol, built_epoch, session, profile_epoch, name, score, data) '
+            'VALUES (?, ?, ?, ?, ?, ?, ?)',
             (card['symbol'], card['built_epoch'], (card.get('price') or {}).get('session'),
              card.get('profile_epoch'), (card.get('company') or {}).get('name'),
-             rating.get('grade'), rating.get('score'), _pack(card)))
+             rating.get('score'), _pack(card)))
         conn.execute('DELETE FROM stock_cards WHERE built_epoch < ?', (time.time() - KEEP_DAYS * 86400,))
         conn.commit()
     finally:
@@ -421,10 +423,10 @@ def load(symbol):
 
 
 def summaries(conn, symbols=None):
-    """{symbol: {'name', 'grade', 'score', 'session'}} for the scanner and radar tables."""
-    rows = conn.execute('SELECT symbol, name, grade, score, session FROM stock_cards WHERE built_epoch >= ?',
+    """{symbol: {'name', 'score', 'session'}} for the scanner and radar tables."""
+    rows = conn.execute('SELECT symbol, name, score, session FROM stock_cards WHERE built_epoch >= ?',
                         (time.time() - KEEP_DAYS * 86400,))
-    out = {r['symbol']: {'name': r['name'], 'grade': r['grade'], 'score': r['score'], 'session': r['session']}
+    out = {r['symbol']: {'name': r['name'], 'score': r['score'], 'session': r['session']}
            for r in rows}
     return out if symbols is None else {s: out[s] for s in symbols if s in out}
 
@@ -561,6 +563,9 @@ def decorate(card, conn, public=False):
     card['fno'] = sym in get_fno_symbols(conn)
     if card.get('error'):
         return card
+    if card.get('rating'):
+        # Cards stored by an earlier version carry Fundamental Analysis's grade word; never send it.
+        card['rating'] = {k: v for k, v in card['rating'].items() if k != 'grade'}
 
     owner = owner_user_id(conn)
     live = _live_row(conn, sym)

@@ -126,7 +126,6 @@ CREATE TABLE IF NOT EXISTS stock_cards (
     session       TEXT,           -- latest daily bar in the card
     profile_epoch REAL,           -- when the rating and company part was fetched
     name          TEXT,
-    grade         TEXT,
     score         REAL
 );
 """
@@ -184,7 +183,7 @@ def ensure_tables(conn=None):
         # stock_cards started with three columns; add the rest to an older copy.
         cols = {r[1] for r in conn.execute('PRAGMA table_info(stock_cards)')}
         for col, kind in (('session', 'TEXT'), ('profile_epoch', 'REAL'), ('name', 'TEXT'),
-                          ('grade', 'TEXT'), ('score', 'REAL')):
+                          ('score', 'REAL')):
             if col not in cols:
                 conn.execute(f'ALTER TABLE stock_cards ADD COLUMN {col} {kind}')
         conn.commit()

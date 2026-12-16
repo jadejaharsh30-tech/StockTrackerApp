@@ -339,6 +339,17 @@ def settings_page():
         lists_url=url_for('live.lists_page'))
 
 
+@bp.route('/api/jobs')
+@login_required
+def api_jobs():
+    """Settings page: which jobs are running now."""
+    conn = get_db()
+    try:
+        return jsonify(jobs.running(conn))
+    finally:
+        conn.close()
+
+
 @bp.route('/api/job/<job>', methods=['POST'])
 @login_required
 def api_job(job):
