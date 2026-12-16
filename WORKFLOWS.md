@@ -1062,9 +1062,15 @@ the low before the 1956.4 swing high, until a swing high forms after 1855.4.
 bar-for-bar test.
 
 **Yahoo vs TradingView, checked 16 Dec** on the 16 WM holdings from the user's
-local run: closes, Supertrend directions and swing lows identical; Supertrend
-levels within 0.4% (a few historical Yahoo candles differ slightly, which
-moves the ATR). Fetching values from TradingView instead isn't possible from
+local run, then on all 37 holdings (GM, PM and the ETFs too): closes and
+Supertrend directions identical everywhere, swing lows identical on 36 of 37,
+Supertrend levels within 0.4% (a few historical Yahoo candles differ slightly,
+which moves the ATR). The one difference, BIGBLOC, is a data gap: its 32.10
+low was made in the Diwali Muhurat session (Sunday 8 Nov 2026), a candle
+TradingView has and Yahoo doesn't, so the radar's ZigZag never sees that low
+and rates against the 33.51 of 6 Nov instead. Expect this once a year, only
+where the Muhurat candle sets a pivot (or tips an ATR); the swing-low override
+is the fix for the stock concerned. Fetching values from TradingView instead isn't possible from
 the app: there is no public API, PythonAnywhere's free plan only reaches
 whitelisted hosts, and the unofficial scrapers break TradingView's terms.
 
