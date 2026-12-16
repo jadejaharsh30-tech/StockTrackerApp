@@ -1068,9 +1068,13 @@ Supertrend levels within 0.4% (a few historical Yahoo candles differ slightly,
 which moves the ATR). The one difference, BIGBLOC, is a data gap: its 32.10
 low was made in the Diwali Muhurat session (Sunday 8 Nov 2026), a candle
 TradingView has and Yahoo doesn't, so the radar's ZigZag never sees that low
-and rates against the 33.51 of 6 Nov instead. Expect this once a year, only
-where the Muhurat candle sets a pivot (or tips an ATR); the swing-low override
-is the fix for the stock concerned. Fetching values from TradingView instead isn't possible from
+and rates against the 33.51 of 6 Nov instead. Proven on LENSKART: dropping the
+8 Nov candle from TradingView's own bars reproduces the radar exactly
+(Supertrend 653.92 instead of 655.38; under the turned-swing rule a 648.15
+swing low instead of 701.50, because without that candle the 762.75 → 701.5 →
+752.75 swings don't form). So the missing Muhurat candle is the source of the
+Supertrend-level gaps too. Its effect fades as the ATR average decays and new
+swings form, so it matters for a few weeks to a couple of months after Diwali. Fetching values from TradingView instead isn't possible from
 the app: there is no public API, PythonAnywhere's free plan only reaches
 whitelisted hosts, and the unofficial scrapers break TradingView's terms.
 
