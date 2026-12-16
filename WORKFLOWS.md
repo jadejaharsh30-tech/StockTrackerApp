@@ -993,7 +993,7 @@ the old link 404s. The scheduler key rotates the same way.
 **Still to do at the end of the build:** the GitHub Actions workflow file and
 setup steps (scheduler key as a repository secret; cron in UTC: `45 3`,
 `*/15 4-9` and `0,15,30,45 10` on weekdays for 09:15–16:15 IST, `0 3 * * 1-5`
-for 08:30, and `15 11 * * 1-5` for the Exit Radar's 16:45).
+for 08:30, and `30 2 * * *` for the Exit Radar's daily 08:00).
 
 ### 8.5 Exit Radar (Phase 3, done)
 Page `/live/radar` (Research → 🎯 Exit Radar, and a tab next to the Live
@@ -1035,14 +1035,23 @@ sandbox, so that comparison is the user's to make locally.
 page is read, so a stock in two funds has one reading and a holdings upload
 shows at once. Uploading holdings also starts a refresh.
 
-**Refresh rhythm.** Due once per weekday after 16:45 IST: the schedule calls
-`/live/cron/radar` (skipped within 30 minutes of the last refresh unless
-`?force=1`), and a viewer starts it if no refresh has started since the latest
-16:45. Today's candle counts only after 16:00; before that the readings are
-for the previous session. Same run lifecycle as the live scan (claimed in
-`BEGIN IMMEDIATE`, published with the override reverts in one transaction,
-skipped while an EOD scan or profit refresh runs, failed attempts keep the
-previous readings), with Refresh now for logged-in users.
+**Refresh rhythm.** Due once a day from 08:00 IST (changed from 16:45 at the
+user's request), every day including weekends, so Saturday's refresh picks up
+Friday's close. The schedule calls `/live/cron/radar` (skipped within 30
+minutes of the last refresh unless `?force=1`), and a viewer starts it if no
+refresh has started since the latest 08:00. Today's candle counts only after
+16:00, so the 08:00 refresh, and any refresh run by hand during market hours,
+reads the previous session's settled close. Same run lifecycle as the live scan
+(claimed in `BEGIN IMMEDIATE`, published with the override reverts in one
+transaction, skipped while an EOD scan or profit refresh runs, failed attempts
+keep the previous readings), with Refresh now for logged-in users.
+
+**When a swing low is confirmed.** On the day its fourth following session
+closes without trading below it. That is the moment TradingView's projected
+(dashed) leg turns solid. Example checked with the user: AUROPHARMA's 1855.4 low
+of 10 Dec was projected until the 16 Dec close, then confirmed (the four lows
+after it were 1861.2, 1893, 1899.3, 1874.2). Until then the radar keeps the
+previous confirmed low (1547.7).
 
 **Overrides** (`radar_overrides`, logged in, click the cell): the Supertrend
 rating (Positive/Negative) or the swing-low price, recorded with the date, the

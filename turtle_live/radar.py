@@ -24,8 +24,10 @@ set against; then it is dropped and flagged for a re-check.
 
 Runs follow the live scan's pattern (claimed in a write transaction, published
 in one transaction, the page shows the latest finished run), on a daily
-rhythm: due once per weekday after 16:45 IST, when the session's close has
-settled. Today's bar only counts from 16:00.
+rhythm: due once a day from 08:00 IST, reading the previous session's settled
+close (every day, so Saturday's refresh picks up Friday). A refresh run by hand
+during the day still uses the previous session; today's bar only counts from
+16:00, once the close has settled.
 """
 import json
 import logging
@@ -51,7 +53,7 @@ ST_FACTOR, ST_PERIOD = 4.0, 15          # Supertrend (ATR length 15, factor 4)
 ZZ_DEVIATION, ZZ_DEPTH = 5.0, 9         # ZigZag: 5% deviation, pivot legs 9
 HISTORY = '2y'                          # ~495 bars; results settle after ~150
 SETTLED_AFTER = dtime(16, 0)            # today's bar counts from here
-REFRESH_AT = dtime(16, 45)              # the daily refresh point
+REFRESH_AT = dtime(8, 0)                # the daily refresh point (every day)
 RUN_STALE_SECONDS = 10 * 60
 VIEW_RETRY_AFTER = 5 * 60
 SCHEDULE_MIN_GAP = 30 * 60
@@ -63,10 +65,10 @@ FIELDS = ('supertrend', 'swing_low')
 # ------------------------------------------------------------------ clock
 
 def last_refresh_point(now):
-    """The latest weekday 16:45 IST at or before `now`."""
+    """The latest 08:00 IST at or before `now`."""
     day = now.date()
     point = datetime.combine(day, REFRESH_AT, tzinfo=clock.IST)
-    while point > now or point.weekday() >= 5:
+    while point > now:
         day -= timedelta(days=1)
         point = datetime.combine(day, REFRESH_AT, tzinfo=clock.IST)
     return point
@@ -75,7 +77,7 @@ def last_refresh_point(now):
 def next_refresh_point(now):
     day = now.date()
     point = datetime.combine(day, REFRESH_AT, tzinfo=clock.IST)
-    while point <= now or point.weekday() >= 5:
+    while point <= now:
         day += timedelta(days=1)
         point = datetime.combine(day, REFRESH_AT, tzinfo=clock.IST)
     return point

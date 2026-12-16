@@ -101,11 +101,13 @@
         <li><b>Supertrend (15, 4):</b> TradingView's own formula (ATR length 15, factor 4) on daily candles.
             Positive = uptrend.</li>
         <li><b>Swing low:</b> the latest <i>confirmed</i> swing low of TradingView's Zig Zag (5% deviation, pivot
-            legs 9). A swing low is confirmed 4 sessions after it happens; projected pivots are ignored.
+            legs 9). A low is confirmed once 4 more sessions have closed without going below it, the same
+            moment TradingView's dashed projected line turns solid; projected pivots are ignored.
             Flagged when the close is below it.</li>
         <li>ETFs are rated on Supertrend and swing low only, so they score out of 2. Cash is listed, not rated.</li>
-        <li>Prices are Yahoo Finance's, unadjusted, like a TradingView chart with ADJ off. Refreshed once a day
-            after 16:45 IST, when the close has settled; before 16:00 today's candle is left out.</li>
+        <li>Prices are Yahoo Finance's, unadjusted, like a TradingView chart with ADJ off. Refreshed every
+            morning at 08:00 IST from the previous session's close. Before 16:00 today's candle is left out,
+            so a refresh during market hours also reads the previous session.</li>
         <li>Overrides (logged in) replace the computed Supertrend rating or swing low until a refresh computes a
             different value; then the override is dropped and the cell is outlined for a re-check.</li>
     </ul>
