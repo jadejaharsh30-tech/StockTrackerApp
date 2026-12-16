@@ -119,9 +119,14 @@ def _running(conn):
 
 
 def _blocker(conn, trigger, now):
-    """Why an automatic refresh should not start now, or None."""
+    """
+    Why an automatic refresh should not start now, or None. 'view' and 'tick'
+    (Turtle Live's clock, jobs.tick) run once a day from 08:00; 'schedule' (a
+    direct /live/cron/radar call) runs unless a refresh finished in the last 30
+    minutes.
+    """
     last = _latest(conn)
-    if trigger == 'view' and last and last['status'] == 'failed':
+    if trigger in ('view', 'tick') and last and last['status'] == 'failed':
         started = clock.parse(last['started_at'])
         if started and (now - started).total_seconds() < VIEW_RETRY_AFTER:
             return 'the last attempt failed a few minutes ago'
@@ -157,7 +162,7 @@ def try_start(trigger, force=False, run_async=True):
                 conn.execute('COMMIT')
                 return None, reason
         if eod_lock_held(conn):
-            if trigger != 'view':
+            if trigger not in ('view', 'tick'):
                 conn.execute("INSERT INTO radar_runs (trigger, status, started_at, finished_at, message) "
                              "VALUES (?, 'skipped', ?, ?, ?)",
                              (trigger, stamp, stamp, 'Skipped: an EOD scan or profit refresh was running'))
@@ -183,18 +188,18 @@ def try_start(trigger, force=False, run_async=True):
     return run_id, None
 
 
-def maybe_auto_run():
-    """Viewing the page starts the day's refresh if it hasn't happened yet."""
+def maybe_auto_run(trigger='view'):
+    """Start the day's refresh if it hasn't happened yet (a page view, or the clock's tick)."""
     now = clock.now_ist()
     conn = get_db()
     try:
-        if _running(conn) or _blocker(conn, 'view', now):
+        if _running(conn) or _blocker(conn, trigger, now):
             return None
     except sqlite3.OperationalError:
         return None
     finally:
         conn.close()
-    run_id, _ = try_start('view')
+    run_id, _ = try_start(trigger)
     return run_id
 
 
@@ -272,9 +277,19 @@ def execute_run(run_id):
             notes.append(f"no prices for {', '.join(missing)}")
         sessions = [r['session'] for r in rows if r.get('session')]
         _publish(run_id, rows, max(sessions) if sessions else None, notes)
+        _build_cards()
     except Exception as e:
         logger.exception('Radar refresh %s failed', run_id)
         _fail(run_id, f'Refresh failed: {e}')
+
+
+def _build_cards():
+    """The holdings' stock cards follow each refresh (see card.py). Never raises."""
+    try:
+        from .card import build_due
+        build_due()
+    except Exception:
+        logger.exception('Radar: building stock cards failed')
 
 
 def download_history(symbols, cutoff):
@@ -561,6 +576,8 @@ def state(public=False):
         overrides = {(o['symbol'], o['field']): dict(o)
                      for o in conn.execute('SELECT * FROM radar_overrides')}
         holdings = get_fund_holdings(conn)
+        from .card import summaries
+        names = summaries(conn)
 
         funds = []
         for code, name in FUNDS:
@@ -576,6 +593,7 @@ def state(public=False):
                     reading = dict(reading, kind=kind)
                 scored = score_row(reading, overrides)
                 scored['position'] = pos
+                scored['name'] = (names.get(sym) or {}).get('name')
                 rows.append(scored)
             rated = [r for r in rows if r['kind'] != 'cash']
             funds.append({

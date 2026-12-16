@@ -1,8 +1,10 @@
-{# Tab bar shared by the Live ATH Scanner, Exit Radar and Stock Detail pages (public and logged-in).
-   A div, not <nav>: base.html styles every nav as a glass card. #}
+{# Tab bar for the Turtle Live pages (public and logged-in). The read-only view
+   has no Stock Detail search and no Settings. A div, not <nav>: base.html
+   styles every nav as a glass card. #}
 <div class="live-tabs" role="navigation" aria-label="Turtle Live pages">
     <a href="{{ tabs.scanner }}" class="{{ 'on' if tab == 'scanner' else '' }}">⚡ Live ATH Scanner</a>
     <a href="{{ tabs.radar }}" class="{{ 'on' if tab == 'radar' else '' }}">🎯 Exit Radar</a>
-    <a href="{{ tabs.stock }}" class="{{ 'on' if tab == 'stock' else '' }}">🔎 Stock Detail</a>
-    {% if tabs.lists %}<a href="{{ tabs.lists }}">📋 Fund &amp; F&amp;O Lists</a>{% endif %}
+    {% if tabs.stock %}<a href="{{ tabs.stock }}" class="{{ 'on' if tab == 'stock' else '' }}">🔎 Stock Detail</a>{% endif %}
+    <a href="{{ tabs.how }}" class="{{ 'on' if tab == 'how' else '' }}">❓ How it works</a>
+    {% if tabs.settings %}<a href="{{ tabs.settings }}" class="{{ 'on' if tab == 'settings' else '' }}">⚙️ Settings</a>{% endif %}
 </div>

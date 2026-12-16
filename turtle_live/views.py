@@ -1,40 +1,48 @@
 """
-Routes for the Live ATH Scanner.
+Routes for Turtle Live.
 
-  /live/                     logged-in page (Run Scan Now, sharing & schedule)
-  /live/s/<token>            the same page, read-only, no login
-  /live/api/state            JSON the page polls (and /live/s/<token>/api/state)
-  /live/api/run              Run Scan Now                         (login)
-  /live/api/settings/<act>   share link / scheduler key / owner   (login)
-  /live/api/morning          run the morning baseline job now     (login)
-  /live/cron/<job>           GitHub Actions schedule: scan|morning|radar (scheduler key)
+  /live/                     Live ATH Scanner (login); /live/s/<token> read-only
   /live/radar                Exit Radar (login); /live/s/<token>/radar read-only
-  /live/radar/api/...        state, run, override
-  /live/stock/<symbol>       Stock detail (login); /live/s/<token>/stock/<symbol> read-only,
-                             limited to Profit Manager and fund holdings
-  /live/stock/api/<symbol>   the card's JSON (?refresh=1 rebuilds it, login only)
+  /live/stock/<symbol>       Stock Detail (login, with a search box);
+                             /live/s/<token>/stock/<symbol> read-only, no search, and only
+                             for stocks whose page the jobs have already built
+  /live/how                  How it works (also /live/s/<token>/how)
+  /live/settings             sharing, scheduler key, the automatic jobs and their logs (login)
+  /live/api/...              page state, manual runs, settings      (login)
+  /live/cron/<job>           the schedule: tick (everything), or scan|morning|radar|profit
 
-Viewing either page, or polling it, during market hours starts a run when the
-results are over 15 minutes old. That is the fallback for the GitHub schedule,
-which GitHub pauses in a repository with no commits for 60 days.
+Everything runs on its own: jobs.tick() starts whatever is due, and is called
+by the schedule (GitHub Actions, every 15 minutes) and by every page view and
+poll, so an open page keeps things moving even if the schedule stalls (GitHub
+pauses schedules in a repository with no commits for 60 days).
 """
 from flask import abort, jsonify, redirect, render_template, request, url_for
 from flask_login import current_user, login_required
 
-from . import baselines, bp, card, clock, engine, radar
+from . import baselines, bp, card, clock, engine, jobs, radar
 from .db import ensure_tables, get_db
 from .settings import (CRON_KEY, OWNER, SHARE_TOKEN, get_or_create_secret, get_setting,
                        regenerate_secret, secret_matches, set_setting)
 
 
 def _tabs(public, token=None):
-    """Links for the Live Scanner / Exit Radar / Stock detail tab bar."""
+    """Links for the tab bar. The read-only view has no stock search and no settings."""
     if public:
         return {'scanner': url_for('live.public_scanner', token=token),
                 'radar': url_for('live.public_radar', token=token),
-                'stock': url_for('live.public_stock', token=token)}
+                'how': url_for('live.public_how', token=token)}
     return {'scanner': url_for('live.scanner'), 'radar': url_for('live.radar_page'),
-            'stock': url_for('live.stock_page'), 'lists': url_for('live.lists_page')}
+            'stock': url_for('live.stock_page'), 'how': url_for('live.how'),
+            'settings': url_for('live.settings_page')}
+
+
+def _tick():
+    """Every view and poll nudges the clock; a failure here must never break the page."""
+    try:
+        jobs.tick('view')
+    except Exception:
+        import logging
+        logging.getLogger(__name__).exception('Turtle Live tick failed')
 
 
 def _owner_and_secrets():
@@ -63,20 +71,18 @@ def _check_token(token):
 def scanner():
     # The first logged-in user to open the page owns the scheduled scan until
     # someone takes it over from the settings panel.
-    share, cron_key = _owner_and_secrets()
-    engine.maybe_auto_run()
+    _owner_and_secrets()
+    _tick()
     return render_template(
         'live/scanner.html', state=engine.state(public=False), public=False,
-        state_url=url_for('live.api_state'),
-        share_path=url_for('live.public_scanner', token=share),
-        cron_key=cron_key, active_page='live', tabs=_tabs(False), tab='scanner',
+        state_url=url_for('live.api_state'), active_page='live', tabs=_tabs(False), tab='scanner',
         stock_base=url_for('live.stock_page'))
 
 
 @bp.route('/s/<token>')
 def public_scanner(token):
     _check_token(token)
-    engine.maybe_auto_run()
+    _tick()
     return render_template(
         'live/scanner.html', state=engine.state(public=True), public=True,
         state_url=url_for('live.public_state', token=token), embed_mode=True,
@@ -86,14 +92,14 @@ def public_scanner(token):
 @bp.route('/api/state')
 @login_required
 def api_state():
-    engine.maybe_auto_run()
+    _tick()
     return jsonify(engine.state(public=False))
 
 
 @bp.route('/s/<token>/api/state')
 def public_state(token):
     _check_token(token)
-    engine.maybe_auto_run()
+    _tick()
     return jsonify(engine.state(public=True))
 
 
@@ -140,11 +146,16 @@ def cron(job):
     try:
         if not secret_matches(conn, CRON_KEY, presented):
             abort(403)
-        if job not in ('scan', 'morning', 'radar'):
+        if job not in ('tick', 'scan', 'morning', 'radar', 'profit'):
             abort(404)
         set_setting(conn, f'last_cron_{job}', clock.fmt(clock.now_ist()))
     finally:
         conn.close()
+
+    if job == 'tick':
+        return jsonify(jobs.tick('schedule')), 202
+    if job == 'profit':
+        return jsonify({'started': jobs.start_profit_job('schedule')}), 202
 
     if job in ('scan', 'radar'):
         module = engine if job == 'scan' else radar
@@ -159,19 +170,18 @@ def cron(job):
 @bp.route('/radar')
 @login_required
 def radar_page():
-    share, _ = _owner_and_secrets()
-    radar.maybe_auto_run()
+    _owner_and_secrets()
+    _tick()
     return render_template(
         'live/radar.html', state=radar.state(public=False), public=False,
         state_url=url_for('live.radar_state'),
-        share_path=url_for('live.public_radar', token=share),
         active_page='live', tabs=_tabs(False), tab='radar', stock_base=url_for('live.stock_page'))
 
 
 @bp.route('/s/<token>/radar')
 def public_radar(token):
     _check_token(token)
-    radar.maybe_auto_run()
+    _tick()
     return render_template(
         'live/radar.html', state=radar.state(public=True), public=True,
         state_url=url_for('live.public_radar_state', token=token), embed_mode=True,
@@ -181,14 +191,14 @@ def public_radar(token):
 @bp.route('/radar/api/state')
 @login_required
 def radar_state():
-    radar.maybe_auto_run()
+    _tick()
     return jsonify(radar.state(public=False))
 
 
 @bp.route('/s/<token>/radar/api/state')
 def public_radar_state(token):
     _check_token(token)
-    radar.maybe_auto_run()
+    _tick()
     return jsonify(radar.state(public=True))
 
 
@@ -240,42 +250,37 @@ def _fund_lists():
             for code, name in FUNDS]
 
 
-def _stock_page(symbol, public, token=None):
-    sym = card.normalise_symbol(symbol) if symbol else None
-    if symbol and sym and sym != symbol:            # titan -> TITAN, keeps one URL per stock
-        return redirect(url_for('live.public_stock', token=token, symbol=sym) if public
-                        else url_for('live.stock_page', symbol=sym))
-    known = _universe()
-    not_listed = bool(public and sym and sym not in known)
-    if public:
-        base = url_for('live.public_stock', token=token)
-        api = url_for('live.public_stock_api', token=token, symbol=sym) if sym and not not_listed else None
-        share = None
-    else:
-        share_token, _ = _owner_and_secrets()
-        base = url_for('live.stock_page')
-        api = url_for('live.stock_api', symbol=sym) if sym else None
-        share = url_for('live.public_stock', token=share_token, symbol=sym) if sym else None
-    return render_template(
-        'live/stock.html', symbol=sym, bad_symbol=bool(symbol and not sym), not_listed=not_listed,
-        public=public, api_url=api, stock_base=base, share_path=share,
-        known=sorted(known), fund_lists=_fund_lists(), embed_mode=public,
-        active_page=None if public else 'live', tabs=_tabs(public, token), tab='stock'), \
-        (404 if not_listed else 200)
-
-
 @bp.route('/stock', defaults={'symbol': None})
 @bp.route('/stock/<symbol>')
 @login_required
 def stock_page(symbol):
-    return _stock_page(symbol, public=False)
+    sym = card.normalise_symbol(symbol) if symbol else None
+    if symbol and sym and sym != symbol:            # titan -> TITAN, keeps one URL per stock
+        return redirect(url_for('live.stock_page', symbol=sym))
+    _owner_and_secrets()
+    return render_template(
+        'live/stock.html', symbol=sym, bad_symbol=bool(symbol and not sym), public=False,
+        api_url=url_for('live.stock_api', symbol=sym) if sym else None,
+        stock_base=url_for('live.stock_page'), known=sorted(_universe()), fund_lists=_fund_lists(),
+        active_page='live', tabs=_tabs(False), tab='stock')
 
 
 @bp.route('/s/<token>/stock', defaults={'symbol': None})
 @bp.route('/s/<token>/stock/<symbol>')
 def public_stock(token, symbol):
+    """Read-only: no search, only stocks on the lists, only pages already built."""
     _check_token(token)
-    return _stock_page(symbol, public=True, token=token)
+    sym = card.normalise_symbol(symbol) if symbol else None
+    if not sym:
+        return redirect(url_for('live.public_scanner', token=token))
+    if sym != symbol:
+        return redirect(url_for('live.public_stock', token=token, symbol=sym))
+    listed = sym in _universe()
+    return render_template(
+        'live/stock.html', symbol=sym, bad_symbol=False, not_listed=not listed, public=True,
+        api_url=url_for('live.public_stock_api', token=token, symbol=sym) if listed else None,
+        stock_base=None, known=[], fund_lists=[], embed_mode=True,
+        tabs=_tabs(True, token), tab=None), (200 if listed else 404)
 
 
 @bp.route('/stock/api/<symbol>')
@@ -294,3 +299,62 @@ def public_stock_api(token, symbol):
     if not sym or sym not in _universe():
         return jsonify({'error': 'This link covers Profit Manager stocks and fund holdings only.'}), 404
     return jsonify(card.get_card(sym, public=True))
+
+
+# ------------------------------------------------------------------ How it works, Settings
+
+@bp.route('/how')
+@login_required
+def how():
+    return render_template('live/how.html', public=False, active_page='live', tabs=_tabs(False), tab='how')
+
+
+@bp.route('/s/<token>/how')
+def public_how(token):
+    _check_token(token)
+    return render_template('live/how.html', public=True, embed_mode=True, tabs=_tabs(True, token), tab='how')
+
+
+@bp.route('/settings')
+@login_required
+def settings_page():
+    share, cron_key = _owner_and_secrets()
+    conn = get_db()
+    try:
+        from .lists import list_status
+        info = {
+            'jobs': jobs.status(conn),
+            'cards': card.storage(conn),
+            'lists': list_status(conn),
+            'schedule': {job: get_setting(conn, f'last_cron_{job}')
+                         for job in ('tick', 'scan', 'morning', 'radar', 'profit')},
+        }
+    finally:
+        conn.close()
+    scan, rad = engine.state(public=False), radar.state(public=False)
+    return render_template(
+        'live/settings.html', public=False, active_page='live', tabs=_tabs(False), tab='settings',
+        scan=scan, rad=rad, info=info, share_path=url_for('live.public_scanner', token=share),
+        cron_key=cron_key, tick_path=url_for('live.cron', job='tick'),
+        lists_url=url_for('live.lists_page'))
+
+
+@bp.route('/api/job/<job>', methods=['POST'])
+@login_required
+def api_job(job):
+    """Settings page: run an automatic job now."""
+    if job == 'scan':
+        run_id, reason = engine.try_start('manual', force=True)
+        ok, msg = bool(run_id), reason
+    elif job == 'radar':
+        run_id, reason = radar.try_start('manual', force=True)
+        ok, msg = bool(run_id), reason
+    elif job == 'morning':
+        ok, msg = baselines.start_morning_job('manual'), 'the morning job is already running'
+    elif job == 'profit':
+        ok, msg = jobs.start_profit_job('manual'), 'a profit refresh is already running'
+    elif job == 'cards':
+        ok, msg = jobs.start_cards(), 'stock pages are already being built'
+    else:
+        abort(404)
+    return jsonify({'success': ok, 'error': None if ok else f'Not started: {msg}.'})

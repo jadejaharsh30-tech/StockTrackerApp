@@ -878,11 +878,12 @@ Everything below was agreed with the user; record changes here.
   scheduler at most daily. So the module lives inside this app.
 - Public pages are **read-only, no login, behind an unguessable token in the
   URL**. Uploads, manual runs and overrides need the logged-in app.
-- **Scheduling via GitHub Actions** (free for this public repo), calling a secret
-  URL on the site: every 15 min 09:15–16:15 IST on weekdays, plus 08:30 IST for
-  the morning job. GitHub pauses schedules in a repo with no commits for 60 days,
-  so the page **also refreshes itself** when opened during market hours with data
-  older than 15 min. Setup steps are handed to the user at the end of the build.
+- **Everything runs on its own** (the user's requirement: nothing manual). One
+  clock, `jobs.tick()`, starts whatever is due (§8.7). The schedule (GitHub
+  Actions, free for this public repo) calls `/live/cron/tick` every 15 minutes
+  with the scheduler key; every page view and poll calls the same tick, so an
+  open page keeps things moving if GitHub pauses the schedule (it does after 60
+  days without commits). Setup steps are handed to the user at the end of the build.
 - A run **keeps the previous results on screen until it completes**, then swaps.
   Runs finishing after 15:30 are labelled provisional: Yahoo's price may not be
   the official closing-auction close yet. The EOD scan stays the day's record.
@@ -996,9 +997,10 @@ the old link 404s. The scheduler key rotates the same way.
   summary (`live_settings.morning_last`) is shown in the settings panel.
 
 **Still to do at the end of the build:** the GitHub Actions workflow file and
-setup steps (scheduler key as a repository secret; cron in UTC: `45 3`,
-`*/15 4-9` and `0,15,30,45 10` on weekdays for 09:15–16:15 IST, `0 3 * * 1-5`
-for 08:30, and `30 2 * * *` for the Exit Radar's daily 08:00).
+setup steps: the scheduler key as a repository secret, and one cron calling
+`/live/cron/tick` every 15 minutes from 07:30 to 16:30 IST (`*/15 2-10 * * *`
+plus `0 11 * * *` in UTC). The old per-job routes (`/live/cron/scan|morning|radar|profit`)
+still work.
 
 ### 8.5 Exit Radar (Phase 3, done)
 Page `/live/radar` (Research → 🎯 Exit Radar, and a tab next to the Live
@@ -1106,8 +1108,9 @@ rating flips, or a new swing low confirms) the override is dropped
 dismisses it. The public page hides who set an override.
 
 ### 8.6 Stock Detail (Phase 4, built)
-Page `/live/stock/<SYMBOL>` (Research → 🔎 Stock Detail, and the third tab on the
-Turtle Live pages); read-only at `/live/s/<token>/stock/<SYMBOL>`. Every symbol on
+Page `/live/stock/<SYMBOL>` (Research → 🔎 Stock Detail, and a tab on the logged-in
+Turtle Live pages); read-only at `/live/s/<token>/stock/<SYMBOL>`, reached only by
+clicking a symbol. Every symbol on
 the Live ATH Scanner and the Exit Radar links to it. Code: `turtle_live/card.py`,
 template `templates/live/stock.html`.
 
@@ -1126,10 +1129,11 @@ What it shows, and where each number comes from:
   are shown with them. When the scanners' baseline (`ath_tracking_table`) differs
   from the history's previous ATH, the card says so: a hand-corrected baseline
   or the morning job's raise can make them differ.
-- **Exit Radar checks**: a fund holding shows the radar's own latest reading
-  with overrides; any other stock is computed exactly as a refresh would
+- **Exit Radar checks**, for fund holdings only: the radar's own latest reading
+  with overrides. The card also computes one exactly as a refresh would
   (`radar.compute_symbol` on two years of settled sessions, Muhurat candles
-  added). The test suite pins that the two agree.
+  added), used until the radar has read a new holding and for the chart's
+  Supertrend and Zig Zag lines. The test suite pins that the two agree.
 - **Turtle 4-pillar rating**: `get_stock_fundamentals`, the Fundamental Analysis
   page's own scorer, unchanged: grade (Strong Buy / Buy / Hold / Sell), score out
   of 100, the four pillars against their weights, the per-metric breakdown, and
@@ -1146,12 +1150,63 @@ What it shows, and where each number comes from:
   best FY. Profit-feed periods carry no dates, so bars are labelled by position
   ("3Q ago", "FY −2") and no unit is assumed.
 
-How it is built: a card is assembled on request (one `period='max'` download, the
-index, the cached Fundamental Analysis data) and kept for 15 minutes in
-`stock_cards`; **Refresh** (logged in) rebuilds it. What lives in the database
-(fund badges, Profit Manager, radar reading and overrides, live-scan verdict) is
-read on every view, so an override shows at once. Cards older than 7 days are
-deleted. Each part fails alone: no index means no RS, no fundamentals means no
-rating, and the rest still shows. The read-only link opens only Profit Manager
-stocks and fund holdings, so it can't be used to query anything else through the
-site, and it can't force a refresh.
+How it is built (the user's spec: "keep the fund stocks loaded, keep a page
+ready for every scan result, use a page for 15 days"):
+- **The jobs build the pages, not the viewers.** After every Exit Radar refresh,
+  each rated holding gets a card for the radar's session; after every live scan,
+  each hit without a card for that session gets one (`card.build_due`, one
+  batched `period='max'` download and one index fetch for all of them). So a hit
+  costs one download a day, however many scans it appears in.
+- **Later scans the same day cost nothing**: when the page is read, the latest
+  live scan's row for that stock (close, day high, RS) is laid over the card
+  with the same rules (`_overlay_live`), so the page agrees with the scanner.
+- **15 days**: the rating and company part is reused for 15 days
+  (`PROFILE_DAYS`) when a card is rebuilt; a card nobody rebuilds for 15 days is
+  deleted (`KEEP_DAYS`). Profit, badges, Profit Manager, the radar's reading and
+  overrides, and the live verdict are read from the database on every view.
+- **The read-only link only reads**: it shows stored cards for Profit Manager
+  stocks and fund holdings and never builds one ("isn't ready yet" otherwise),
+  and it has no search box. Logged in, a missing card is built on the spot, a
+  stock the jobs don't maintain is rebuilt after 15 minutes, and Refresh rebuilds.
+- **Storage**: cards are zlib-compressed JSON (about 30 KB of JSON, 9–11 KB
+  stored). `name`, `grade`, `score` and `session` are copied into columns so the
+  scanner and radar tables can show company names and ratings without unpacking.
+  The bigger cost is outside the card: the first card for a stock fills
+  Fundamental Analysis' own caches (`stock_fundamental_cache` ~41 KB and
+  `stock_history_cache` ~49 KB per stock in the real database, one row per stock,
+  never pruned). Typical total: 150–250 cards, about 2–3 MB of cards plus
+  15–25 MB of those caches; the worst case (every Profit Manager stock) under 100 MB.
+
+The page itself follows the colleague's layout: the name with its x/4 ATH score,
+four check cards, the Exit Radar's three for a holding, a data card in the
+place of the research note (rating, funds, signal, sector, key numbers,
+Yahoo's business description, data basis), then the four charts.
+
+### 8.7 Automation and the simple layout
+
+**One clock** (`turtle_live/jobs.py`). `tick()` checks each job's own "due" rule
+and starts what is due, so extra calls are harmless and a missed call is made up
+by the next:
+
+| Job | Due | Notes |
+|---|---|---|
+| Profit data | daily from 07:30, once; a failure retries hourly, 3 tries | `profit_feed.refresh()` under the same `scanner_state` lock as the button, then the Dual verdicts are applied to `profit_tracker.ath_profit`. **Held for review** (refreshed, not applied) when more than 20% of the list and more than 10 flags would flip, or when the feed's quarter order check fails. Waits while a live scan or radar refresh runs. A tick that starts it does nothing else. |
+| Exit Radar | daily from 08:00, once (`radar.maybe_auto_run('tick')`) | then the holdings' cards |
+| Morning baselines | weekdays 08:30 – 15:30, once; a run skipped for the EOD lock retries | not after the close: the next morning covers it |
+| Live scan | weekdays 09:15 – 16:15, every 15 min (`engine.try_start('schedule')`) | then the new hits' cards |
+| Stock cards | whenever `card.due_symbols()` is non-empty | catch-up if a run's own build was missed |
+
+Auto-applying the profit flags means a hand-set `ath_profit` is overwritten the
+next morning wherever the feed has an opinion (symbols with no profit history are
+never written). Settings shows each day's changes, or why they were held.
+
+**Pages.** The scanner, radar and stock pages follow the colleague's app: a
+title, one status line (pills plus "Updated … · next …"), number tiles, plain
+tables whose 0/1 cells are shaded. Explanations moved to **How it works**
+(`/live/how`, also on the read-only link) and controls to **Settings**
+(`/live/settings`, logged in: the jobs' last results with a Run now button
+each, stock-page storage, the read-only link, the scheduler key and tick
+address, lists, run logs). The scanner's Total Score is the same four checks as
+the stock page (Closing, ATH RS, ATH TTM, ATH Qtr Profit); Signal is the
+existing GO/WAIT/No entry rule; Rating and Company come from the stock cards.
+The radar's fund tiles are its WM/GM/PM tabs.

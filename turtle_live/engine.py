@@ -289,6 +289,13 @@ def execute_run(run_id):
                                if ltp is not None and prev_ath else None)
 
         _publish(run_id, results, session, len(tickers), awaiting)
+        if results:
+            # Each hit gets its stock card once a session (see card.py).
+            try:
+                from .card import build_due
+                build_due()
+            except Exception:
+                logger.exception('Live scan %s: building stock cards failed', run_id)
     except Exception as e:
         logger.exception('Live scan %s failed', run_id)
         _fail(run_id, f'Scan failed: {e}')
@@ -413,6 +420,12 @@ def state(public=False):
                 'SELECT symbol, ath_profit, idx_type FROM profit_tracker WHERE user_id = ?', (owner,))}
         funds = holdings_by_symbol(conn)
         sections = _classify(rows, tracker, funds)
+        # Company name and 4-pillar grade from each hit's stock card, once it is built.
+        from .card import summaries
+        names = summaries(conn, [r['symbol'] for r in rows])
+        for r in rows:
+            info = names.get(r['symbol']) or {}
+            r['name'], r['grade'] = info.get('name'), info.get('grade')
 
         # A failed or skipped attempt after the results being shown is worth
         # saying out loud: the page is showing older data, and why.
@@ -445,6 +458,8 @@ def state(public=False):
                 'go_prop': len(sections['go_prop']),
                 'held': sum(1 for r in rows if r.get('funds')),
                 'fno': sum(1 for r in rows if r.get('fno')),
+                'go': sum(1 for r in rows if r.get('trigger') == 'GO'),
+                'closing_above': sum(1 for r in rows if r.get('close_gt_ath') == 'Y'),
             },
         }
         if not public:

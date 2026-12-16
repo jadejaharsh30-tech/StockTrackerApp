@@ -115,12 +115,19 @@ CREATE TABLE IF NOT EXISTS radar_overrides (
 );
 
 -- Stock detail page: the part of a stock's card that comes from Yahoo (prices,
--- RS, fundamentals, computed readings), reused for a few minutes. Anything
--- held in the database is read fresh on every view instead.
+-- RS, fundamentals, computed readings), built by the jobs and kept 15 days.
+-- `data` is the card as zlib-compressed JSON; the other columns are copies the
+-- scanner and radar tables read without unpacking it. Anything held in the
+-- database is read fresh on every view instead.
 CREATE TABLE IF NOT EXISTS stock_cards (
-    symbol      TEXT PRIMARY KEY,
-    built_epoch REAL NOT NULL,
-    data        TEXT NOT NULL
+    symbol        TEXT PRIMARY KEY,
+    built_epoch   REAL NOT NULL,
+    data          BLOB NOT NULL,
+    session       TEXT,           -- latest daily bar in the card
+    profile_epoch REAL,           -- when the rating and company part was fetched
+    name          TEXT,
+    grade         TEXT,
+    score         REAL
 );
 """
 
@@ -174,6 +181,12 @@ def ensure_tables(conn=None):
             cols = {r[1] for r in conn.execute('PRAGMA table_info(ath_tracking_table)')}
             if 'manual_edit_at' not in cols:
                 conn.execute('ALTER TABLE ath_tracking_table ADD COLUMN manual_edit_at REAL')
+        # stock_cards started with three columns; add the rest to an older copy.
+        cols = {r[1] for r in conn.execute('PRAGMA table_info(stock_cards)')}
+        for col, kind in (('session', 'TEXT'), ('profile_epoch', 'REAL'), ('name', 'TEXT'),
+                          ('grade', 'TEXT'), ('score', 'REAL')):
+            if col not in cols:
+                conn.execute(f'ALTER TABLE stock_cards ADD COLUMN {col} {kind}')
         conn.commit()
     finally:
         if own:

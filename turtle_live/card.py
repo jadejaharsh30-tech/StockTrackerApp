@@ -9,10 +9,8 @@ one of our rules applied to one.
                both scanners call), TTM profit at or above the best reported FY
                and the latest quarter at or above every earlier one
                (profit_scanner.classify_symbol). The green candle is shown too.
-  exit checks  the Exit Radar's three checks. A fund holding shows the radar's
-               own latest reading, overrides included; any other stock is
-               computed the same way (radar.compute_symbol) when the card is
-               built.
+  exit checks  for a fund holding, the Exit Radar's own latest reading,
+               overrides included.
   rating       the Turtle 4-pillar grade from Fundamental Analysis
                (get_stock_fundamentals): score out of 100, grade, pillars.
   charts       about a year of daily candles with the previous ATH, Supertrend,
@@ -20,23 +18,31 @@ one of our rules applied to one.
                rebased to 100 at the window's anchor; quarterly and yearly
                profit.
 
-A card is built on request and kept for CARD_TTL seconds in stock_cards, so
-repeat views don't go back to Yahoo. Everything that lives in the database
-(fund badges, Profit Manager, the radar's reading and overrides, the live
-scan's verdict) is read fresh on every view instead. Each part fails on its
-own: no index means no RS, no fundamentals means no rating, and the rest still
-shows.
+Cards are built by the jobs, not by viewers. After each Exit Radar refresh the
+holdings' cards are rebuilt, and after each live scan every hit gets a card for
+that session (once a session: later runs the same day only overlay the scan's
+newer numbers when the page is read, so they cost no download). The rating and
+company part is reused for PROFILE_DAYS, and a card nobody rebuilds for
+KEEP_DAYS is deleted. Cards are stored zlib-compressed.
+
+Everything held in the database (fund badges, Profit Manager, profit history,
+the radar's reading and overrides, the live scan's verdict) is read on every
+view. The read-only link only ever shows cards that already exist. Each part
+fails on its own: no index means no RS, no fundamentals means no rating, and
+the rest still shows.
 """
 import json
 import logging
 import math
 import re
+import threading
 import time
+import zlib
 
 import pandas as pd
 import yfinance as yf
 
-from scanner_engine import (LOOKBACK, MIN_RS_SESSIONS, RS_BENCHMARK, _symbol_frame,
+from scanner_engine import (BATCH_SIZE, LOOKBACK, MIN_RS_SESSIONS, RS_BENCHMARK, _symbol_frame,
                             calculate_rs_outperformance, fetch_nifty_live)
 from trade_rules import get_investment_category
 
@@ -48,8 +54,9 @@ from .settings import owner_user_id
 
 logger = logging.getLogger(__name__)
 
-CARD_TTL = 15 * 60            # a built card is reused for this long
-KEEP_CARDS_DAYS = 7           # cached cards older than this are deleted
+KEEP_DAYS = 15                # a card nobody rebuilds for this long is deleted
+PROFILE_DAYS = 15             # the rating and company part is reused this long
+ADHOC_TTL = 15 * 60           # a stock the jobs don't cover is rebuilt on a logged-in view after this
 CHART_BARS = 250              # about a year of daily candles on the price chart
 QUARTERS_SHOWN = 12           # bars on the quarterly profit chart (the rule uses them all)
 SYMBOL_RE = re.compile(r'^[A-Z0-9&_\-]{1,20}$')
@@ -87,23 +94,36 @@ def universe(conn):
 
 # ------------------------------------------------------------------ building
 
-def download_prices(symbol):
-    """The stock's whole daily history from Yahoo, unadjusted, oldest first (or None)."""
-    try:
-        data = yf.download(f'{symbol}.NS', period='max', interval='1d',
-                           auto_adjust=False, progress=False)
-    except Exception as e:
-        logger.warning('Stock page: price download for %s failed: %s', symbol, e)
-        return None
-    if data is None or data.empty:
-        return None
-    frame = _symbol_frame(data, f'{symbol}.NS')
-    if frame is None:
-        return None
+def _clean_frame(frame):
     frame = frame[['Open', 'High', 'Low', 'Close', 'Volume']].dropna(subset=['High', 'Low', 'Close'])
     frame.index = pd.to_datetime(frame.index).normalize()
     frame = frame[~frame.index.duplicated(keep='last')].sort_index()
     return frame if len(frame) else None
+
+
+def download_prices(symbols):
+    """{symbol: whole daily history} from Yahoo, unadjusted, oldest first, in batches."""
+    out = {}
+    for i in range(0, len(symbols), BATCH_SIZE):
+        batch = symbols[i:i + BATCH_SIZE]
+        try:
+            data = yf.download([f'{s}.NS' for s in batch], period='max', interval='1d',
+                               auto_adjust=False, progress=False)
+        except Exception as e:
+            logger.warning('Stock page: price download failed: %s', e)
+            continue
+        if data is None or data.empty:
+            continue
+        for sym in batch:
+            try:
+                frame = _symbol_frame(data, f'{sym}.NS')
+                frame = _clean_frame(frame) if frame is not None else None
+            except Exception as e:
+                logger.warning('Stock page: could not read %s: %s', sym, e)
+                frame = None
+            if frame is not None:
+                out[sym] = frame
+    return out
 
 
 def rs_line(closes, nifty):
@@ -297,8 +317,15 @@ def _rating_part(symbol, kind):
     return rating, company, None
 
 
-def build_card(symbol, now=None):
-    """Everything that comes from Yahoo or is computed, as one JSON-able dict."""
+_UNSET = object()
+
+
+def build_card(symbol, now=None, frame=_UNSET, nifty=_UNSET, previous=None):
+    """
+    Everything that comes from Yahoo or is computed, as one JSON-able dict.
+    `frame` and `nifty` can be passed in when many cards are built together;
+    `previous` (the stored card) lets a fresh rating and company part be reused.
+    """
     now = now or clock.now_ist()
     kind = classify_holding(symbol)
     card = {'symbol': symbol, 'kind': kind, 'built_at': clock.fmt(now),
@@ -307,24 +334,32 @@ def build_card(symbol, now=None):
         card['error'] = f'{symbol} is the funds\' cash line, not a listed stock.'
         return card
 
-    frame = download_prices(symbol)
+    if frame is _UNSET:
+        frame = download_prices([symbol]).get(symbol)
     if frame is None:
         card['error'] = (f'Yahoo Finance returned no prices for {symbol}.NS. '
                          f'Check the symbol, or try again in a minute.')
         return card
-
-    try:
-        nifty = fetch_nifty_live()
-    except Exception as e:
-        logger.warning('Stock page: index fetch failed: %s', e)
-        nifty = None
+    if nifty is _UNSET:
+        try:
+            nifty = fetch_nifty_live()
+        except Exception as e:
+            logger.warning('Stock page: index fetch failed: %s', e)
+            nifty = None
 
     card['price'], card['ath'] = _price_part(frame, now)
     card['rs'], rs_series = _rs_part(frame, nifty)
-    card['profit'] = _profit_part(symbol) if kind == 'stock' else None
     reading, overlays, sessions = _exit_and_overlays(symbol, kind, frame, nifty, now)
     card['exit_computed'] = reading
-    card['rating'], card['company'], card['rating_error'] = _rating_part(symbol, kind)
+
+    fresh = (previous and not previous.get('error') and previous.get('profile_epoch')
+             and time.time() - previous['profile_epoch'] < PROFILE_DAYS * 86400)
+    if fresh:
+        card['rating'], card['company'] = previous.get('rating'), previous.get('company') or {}
+        card['rating_error'], card['profile_epoch'] = previous.get('rating_error'), previous['profile_epoch']
+    else:
+        card['rating'], card['company'], card['rating_error'] = _rating_part(symbol, kind)
+        card['profile_epoch'] = time.time()
 
     # The price chart: the last year of Yahoo's candles, with the stored
     # special-session candles added so it looks like TradingView's.
@@ -343,39 +378,173 @@ def build_card(symbol, now=None):
     return _plain(card)
 
 
-# ------------------------------------------------------------------ reading
+# ------------------------------------------------------------------ storing
 
-def _save(card):
+def _pack(card):
+    return zlib.compress(json.dumps(card, separators=(',', ':')).encode(), 6)
+
+
+def _unpack(blob):
+    if isinstance(blob, (bytes, bytearray, memoryview)):
+        return json.loads(zlib.decompress(bytes(blob)))
+    return json.loads(blob)             # stored uncompressed by an earlier version
+
+
+def save(card):
+    rating = card.get('rating') or {}
     conn = get_db()
     try:
-        conn.execute('INSERT OR REPLACE INTO stock_cards (symbol, built_epoch, data) VALUES (?, ?, ?)',
-                     (card['symbol'], card['built_epoch'], json.dumps(card)))
-        conn.execute('DELETE FROM stock_cards WHERE built_epoch < ?',
-                     (time.time() - KEEP_CARDS_DAYS * 86400,))
+        conn.execute(
+            'INSERT OR REPLACE INTO stock_cards (symbol, built_epoch, session, profile_epoch, name, grade, score, data) '
+            'VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+            (card['symbol'], card['built_epoch'], (card.get('price') or {}).get('session'),
+             card.get('profile_epoch'), (card.get('company') or {}).get('name'),
+             rating.get('grade'), rating.get('score'), _pack(card)))
+        conn.execute('DELETE FROM stock_cards WHERE built_epoch < ?', (time.time() - KEEP_DAYS * 86400,))
         conn.commit()
     finally:
         conn.close()
 
 
-def _cached(symbol):
+def load(symbol):
     conn = get_db()
     try:
-        row = conn.execute('SELECT built_epoch, data FROM stock_cards WHERE symbol = ?',
-                           (symbol,)).fetchone()
+        row = conn.execute('SELECT data, built_epoch FROM stock_cards WHERE symbol = ? AND built_epoch >= ?',
+                           (symbol, time.time() - KEEP_DAYS * 86400)).fetchone()
     finally:
         conn.close()
-    if row and time.time() - row['built_epoch'] < CARD_TTL:
-        return json.loads(row['data'])
-    return None
+    if not row:
+        return None
+    out = _unpack(row['data'])
+    out['built_epoch'] = row['built_epoch']     # the column is the record of when it was built
+    return out
+
+
+def summaries(conn, symbols=None):
+    """{symbol: {'name', 'grade', 'score', 'session'}} for the scanner and radar tables."""
+    rows = conn.execute('SELECT symbol, name, grade, score, session FROM stock_cards WHERE built_epoch >= ?',
+                        (time.time() - KEEP_DAYS * 86400,))
+    out = {r['symbol']: {'name': r['name'], 'grade': r['grade'], 'score': r['score'], 'session': r['session']}
+           for r in rows}
+    return out if symbols is None else {s: out[s] for s in symbols if s in out}
+
+
+def storage(conn):
+    """How many cards are stored and how much space they take (for the Settings page)."""
+    row = conn.execute('SELECT COUNT(*) AS n, COALESCE(SUM(LENGTH(data)), 0) AS bytes, '
+                       'MIN(built_epoch) AS oldest FROM stock_cards').fetchone()
+    return {'cards': row['n'], 'bytes': row['bytes'], 'oldest_epoch': row['oldest'],
+            'keep_days': KEEP_DAYS, 'profile_days': PROFILE_DAYS}
+
+
+# ------------------------------------------------------------------ the jobs' side
+
+_build_lock = threading.Lock()
+
+
+def due_symbols(conn):
+    """
+    Stocks whose card the jobs should (re)build now: every rated fund holding
+    without a card for the radar's latest session, and every hit of the latest
+    live scan without a card for that scan's session.
+    """
+    have = {r['symbol']: r['session'] for r in conn.execute('SELECT symbol, session FROM stock_cards')}
+    due = []
+    radar_run = conn.execute("SELECT session_date FROM radar_runs WHERE status = 'done' "
+                             'ORDER BY id DESC LIMIT 1').fetchone()
+    radar_session = radar_run['session_date'] if radar_run else None
+    for r in conn.execute("SELECT DISTINCT symbol FROM fund_holdings WHERE kind != 'cash'"):
+        if r['symbol'] not in have or (radar_session and (have[r['symbol']] or '') < radar_session):
+            due.append(r['symbol'])
+    live = conn.execute("SELECT id, session_date FROM live_runs WHERE status = 'done' "
+                        'ORDER BY id DESC LIMIT 1').fetchone()
+    if live:
+        for r in conn.execute('SELECT symbol FROM live_results WHERE run_id = ?', (live['id'],)):
+            sym = r['symbol']
+            if sym not in due and (sym not in have or (have[sym] or '') < (live['session_date'] or '')):
+                due.append(sym)
+    return due
+
+
+def build_due():
+    """Build every due card. One builder at a time; returns how many were built (None if busy)."""
+    if not _build_lock.acquire(blocking=False):
+        return None
+    try:
+        conn = get_db()
+        try:
+            symbols = due_symbols(conn)
+        finally:
+            conn.close()
+        return build_many(symbols) if symbols else 0
+    except Exception:
+        logger.exception('Stock page: building cards failed')
+        return 0
+    finally:
+        _build_lock.release()
+
+
+def build_many(symbols):
+    """Build and store cards for these symbols with one download per batch and one index fetch."""
+    now = clock.now_ist()
+    frames = download_prices(symbols)
+    try:
+        nifty = fetch_nifty_live()
+    except Exception as e:
+        logger.warning('Stock page: index fetch failed: %s', e)
+        nifty = None
+    built = 0
+    for sym in symbols:
+        if sym not in frames:
+            continue                    # no prices this time; the next run tries again
+        try:
+            card = build_card(sym, now, frames[sym], nifty, previous=load(sym))
+        except Exception:
+            logger.exception('Stock page: card for %s failed', sym)
+            continue
+        if not card.get('error'):
+            save(card)
+            built += 1
+    return built
+
+
+# ------------------------------------------------------------------ reading
+
+def maintained(conn, symbol):
+    """True for the stocks the jobs keep current: fund holdings and the latest live scan's hits."""
+    if conn.execute("SELECT 1 FROM fund_holdings WHERE symbol = ? AND kind != 'cash'", (symbol,)).fetchone():
+        return True
+    return conn.execute(
+        "SELECT 1 FROM live_results WHERE symbol = ? AND run_id = (SELECT id FROM live_runs "
+        "WHERE status = 'done' ORDER BY id DESC LIMIT 1)", (symbol,)).fetchone() is not None
 
 
 def get_card(symbol, refresh=False, public=False):
-    """The card for one stock: cached Yahoo part plus the database part, read now."""
-    card = None if refresh else _cached(symbol)
-    if card is None:
-        card = build_card(symbol)
-        if not card.get('error'):
-            _save(card)
+    """
+    The card for one stock: the stored Yahoo part plus the database part, read now.
+
+    The read-only view only ever reads stored cards. Logged in, a missing card
+    is built on the spot, and so is one for a stock the jobs don't maintain once
+    it is ADHOC_TTL old; Refresh rebuilds any card.
+    """
+    card = load(symbol)
+    if public:
+        if card is None:
+            return {'symbol': symbol, 'error': 'not_ready'}
+    else:
+        stale = False
+        if card is not None and not refresh:
+            conn = get_db()
+            try:
+                stale = (time.time() - card.get('built_epoch', 0) > ADHOC_TTL
+                         and not maintained(conn, symbol))
+            finally:
+                conn.close()
+        if card is None or refresh or stale:
+            fresh = build_card(symbol, previous=card)
+            if not fresh.get('error'):
+                save(fresh)
+            card = fresh
     conn = get_db()
     try:
         return decorate(card, conn, public)
@@ -390,8 +559,16 @@ def decorate(card, conn, public=False):
     card['age_seconds'] = max(0, int(time.time() - card.get('built_epoch', time.time())))
     card['funds'] = holdings_by_symbol(conn).get(sym, [])
     card['fno'] = sym in get_fno_symbols(conn)
+    if card.get('error'):
+        return card
 
     owner = owner_user_id(conn)
+    live = _live_row(conn, sym)
+    if live:
+        _overlay_live(card, *live)
+    if card.get('kind') == 'stock':
+        card['profit'] = _profit_part(sym)
+
     pm = None
     if owner is not None:
         try:
@@ -401,8 +578,8 @@ def decorate(card, conn, public=False):
             pm = None
     card['pm'] = None
     if pm:
-        rs_verdict = (card.get('rs') or {}).get('verdict')
-        category, reason = get_investment_category(rs_verdict, pm['ath_profit'], pm['idx_type'])
+        category, reason = get_investment_category((card.get('rs') or {}).get('verdict'),
+                                                   pm['ath_profit'], pm['idx_type'])
         card['pm'] = {'ath_profit': pm['ath_profit'], 'idx_type': pm['idx_type'],
                       'category': category, 'reason': reason}
         card['fno'] = card['fno'] or pm['idx_type'] == 'FNO'
@@ -413,49 +590,85 @@ def decorate(card, conn, public=False):
         base = None
     card['scanner_baseline'] = _r(base['previous_ath']) if base and base['previous_ath'] else None
 
-    if card.get('error'):
-        return card
-
-    # Exit checks: the radar's own reading for a holding, else the computed one.
-    reading, source, run = None, 'computed', None
+    # Exit checks, for fund holdings only: the radar's own reading (the card's
+    # computed one only until the radar has refreshed the holding).
+    computed = card.pop('exit_computed', None)
     if card['funds']:
-        reading = radar.latest_reading(conn, sym)
-        if reading and not reading.get('error'):
-            source = 'radar'
-            run = conn.execute("SELECT finished_at, session_date FROM radar_runs WHERE status = 'done' "
-                               'ORDER BY id DESC LIMIT 1').fetchone()
-        else:
-            reading = None
-    reading = reading or card.get('exit_computed')
-    if reading:
-        overrides = {(o['symbol'], o['field']): dict(o) for o in conn.execute(
-            'SELECT * FROM radar_overrides WHERE symbol = ?', (sym,))}
-        scored = radar.score_row(dict(reading, kind=reading.get('kind') or card['kind']), overrides)
-        if public:
-            for o in scored.get('overrides', {}).values():
-                o.pop('set_by', None)
-        scored['source'] = source
-        if run:
-            scored['run_finished_at'] = run['finished_at']
-        card['exit'] = scored
-    card.pop('exit_computed', None)
+        reading, source = radar.latest_reading(conn, sym), 'radar'
+        run = conn.execute("SELECT finished_at FROM radar_runs WHERE status = 'done' "
+                           'ORDER BY id DESC LIMIT 1').fetchone()
+        if not reading or reading.get('error'):
+            reading, source, run = computed, 'computed', None
+        if reading:
+            overrides = {(o['symbol'], o['field']): dict(o) for o in conn.execute(
+                'SELECT * FROM radar_overrides WHERE symbol = ?', (sym,))}
+            scored = radar.score_row(dict(reading, kind=reading.get('kind') or card['kind']), overrides)
+            if public:
+                for o in scored.get('overrides', {}).values():
+                    o.pop('set_by', None)
+            scored['source'] = source
+            if run:
+                scored['run_finished_at'] = run['finished_at']
+            card['exit'] = scored
 
-    card['live_scan'] = _live_verdict(conn, sym, owner)
+    card['live_scan'] = _live_verdict(conn, sym, owner, live)
     return card
 
 
-def _live_verdict(conn, sym, owner):
-    """This stock's row in the latest finished live scan, classified as the scanner page does."""
-    from .engine import _classify
-    done = conn.execute("SELECT id, finished_at, session_date FROM live_runs WHERE status = 'done' "
-                        'ORDER BY id DESC LIMIT 1').fetchone()
-    if not done:
+def _live_row(conn, sym):
+    """(row, run) for this stock in the latest finished live scan, or None."""
+    run = conn.execute("SELECT id, finished_at, session_date FROM live_runs WHERE status = 'done' "
+                       'ORDER BY id DESC LIMIT 1').fetchone()
+    if not run:
         return None
     row = conn.execute('SELECT data FROM live_results WHERE run_id = ? AND symbol = ?',
-                       (done['id'], sym)).fetchone()
-    if not row:
+                       (run['id'], sym)).fetchone()
+    return (json.loads(row['data']), dict(run)) if row else None
+
+
+def _overlay_live(card, row, run):
+    """
+    A hit's card is built once a session. Later scans that day bring newer
+    prices; lay them over the card with the same rules, so the page agrees with
+    the scanner without another download.
+    """
+    price, ath = card.get('price') or {}, card.get('ath') or {}
+    finished = clock.parse(run.get('finished_at'))
+    ltp = row.get('ltp')
+    if (ltp is None or run.get('session_date') != price.get('session')
+            or not finished or finished.timestamp() <= card.get('built_epoch', 0)):
+        return
+    high = max(v for v in (price.get('high'), row.get('day_high'), ltp) if v is not None)
+    price.update(close=ltp, high=high, low=min(v for v in (price.get('low'), ltp) if v is not None))
+    if price.get('prev_close'):
+        price['change_pct'] = _r((ltp / price['prev_close'] - 1) * 100)
+        ath['green'] = 'Y' if ltp >= price['prev_close'] else 'N'
+    if ath.get('prev_ath'):
+        ath.update(high=high, hit='Y' if round(high, 2) >= round(ath['prev_ath'], 2) else 'N',
+                   verdict='Y' if round(ltp, 2) > round(ath['prev_ath'], 2) else 'N',
+                   from_ath_pct=_r((ltp / ath['prev_ath'] - 1) * 100))
+    if row.get('current_rs') is not None:
+        card['rs'] = dict(card.get('rs') or {}, verdict=row.get('ath_outperformance'),
+                          current=row['current_rs'], high=row.get('ath_rs'),
+                          window=row.get('rs_window'), anchor_date=row.get('rs_anchor_date'))
+        card['rs'].pop('reason', None)
+        series = card.get('rs_chart') or []
+        if series and series[-1][0] == price['session']:
+            series[-1] = [series[-1][0], row['current_rs']]
+    candles = (card.get('chart') or {}).get('candles') or []
+    if candles and candles[-1][0] == price['session']:
+        d, o, h, l, _c, v = candles[-1]
+        candles[-1] = [d, o, max(h, high), min(l, ltp), ltp, v]
+    price['intraday'] = clock.market_phase(clock.now_ist()) == 'open' and price['session'] == clock.now_ist().date().isoformat()
+    card['live_patched_at'] = run.get('finished_at')
+
+
+def _live_verdict(conn, sym, owner, live):
+    """This stock's verdict in the latest finished live scan, classified as the scanner page does."""
+    if not live:
         return None
-    data = json.loads(row['data'])
+    from .engine import _classify
+    data, run = dict(live[0]), live[1]
     tracker = {}
     if owner is not None:
         tracker = {r['symbol']: (r['ath_profit'], r['idx_type']) for r in conn.execute(
@@ -463,5 +676,5 @@ def _live_verdict(conn, sym, owner):
             (owner, sym))}
     _classify([data], tracker, holdings_by_symbol(conn))
     return {'trigger': data.get('trigger'), 'category': data.get('category'),
-            'remark': data.get('remark'), 'finished_at': done['finished_at'],
-            'session': done['session_date']}
+            'remark': data.get('remark'), 'finished_at': run['finished_at'],
+            'session': run['session_date']}

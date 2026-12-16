@@ -1,0 +1,139 @@
+{% extends "base.html" %}
+{% block title %}Settings · Turtle Live{% endblock %}
+{% block content %}
+{% include 'live/_theme.html' %}
+<div class="live-page">
+<style>
+    .muted { color: var(--text-muted); }
+    .panel { background: var(--card-bg); border: 1px solid var(--border-color); border-radius: 12px;
+             padding: 14px 18px; margin-bottom: 16px; }
+    .panel h3 { margin: 0 0 8px; font-size: 1.05rem; }
+    .row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin-top: 6px; }
+    .row input { flex: 1; min-width: 220px; padding: 6px 8px; border-radius: 6px; border: 1px solid var(--border-color);
+                 background: var(--bg-color); color: var(--text-color); font-family: monospace; font-size: 0.82rem; }
+    table.jobs { width: 100%; border-collapse: collapse; font-size: 0.86rem; }
+    table.jobs th { text-align: left; color: var(--text-muted); font-weight: 600; padding: 6px 8px; border-bottom: 1px solid var(--border-color); background: none; }
+    table.jobs td { padding: 8px; border-bottom: 1px solid var(--border-color); vertical-align: top; }
+    table.jobs tr:last-child td { border-bottom: none; }
+    .ok { color: #15803d; font-weight: 700; } .bad { color: #b91c1c; font-weight: 700; } .held { color: #a16207; font-weight: 700; }
+    [data-theme="dark"] .ok { color: #4ade80; } [data-theme="dark"] .bad { color: #f87171; } [data-theme="dark"] .held { color: #facc15; }
+    table.log { width: 100%; border-collapse: collapse; font-size: 0.8rem; }
+    table.log td { padding: 3px 6px; border-bottom: 1px solid var(--border-color); }
+    .msg { font-size: 0.82rem; margin-left: 4px; }
+</style>
+{% include 'live/_tabs.html' %}
+
+<h2 class="t-title">Settings</h2>
+<p class="t-sub">Everything below runs on its own. These buttons are only for running something early.</p>
+
+{% set sch = info.schedule %}
+{% if not sch.tick %}
+<div class="t-note">The schedule hasn't called yet, so for now things run only while one of these pages is open.
+    Set up the GitHub Actions schedule to call the tick address below every 15 minutes.</div>
+{% endif %}
+
+<div class="panel">
+    <h3>Automatic jobs</h3>
+    <table class="jobs">
+        <tr><th>Job</th><th>When (IST)</th><th>Last</th><th></th></tr>
+        <tr><td><b>Live ATH scan</b></td><td>Weekdays, every 15 min, 09:15 – 16:15</td>
+            <td>{% if scan.run %}{{ scan.run.finished_at[:16] }} · {{ scan.run.hits }} ATH stocks, session {{ scan.run.session_date }}
+                {% if scan.run.awaiting_baseline %}<div class="muted">{{ scan.run.awaiting_baseline }} Profit Manager stock(s) have no ATH baseline yet; the morning job creates them.</div>{% endif %}
+                {% else %}<span class="muted">Not run yet</span>{% endif %}
+                {% if scan.problem %}<div class="bad">{{ scan.problem.status }} at {{ scan.problem.at[11:16] }}: {{ scan.problem.message }}</div>{% endif %}</td>
+            <td><button class="edit-btn" onclick="runJob('scan', this)">Run now</button></td></tr>
+        <tr><td><b>Exit Radar</b></td><td>Daily, 08:00</td>
+            <td>{% if rad.run %}{{ rad.run.finished_at[:16] }} · close of {{ rad.run.session_date }}{% else %}<span class="muted">Not run yet</span>{% endif %}
+                {% if rad.problem %}<div class="bad">{{ rad.problem.status }} at {{ rad.problem.at[11:16] }}: {{ rad.problem.message }}</div>{% endif %}</td>
+            <td><button class="edit-btn" onclick="runJob('radar', this)">Run now</button></td></tr>
+        {% set m = info.jobs.morning %}
+        <tr><td><b>Morning baselines</b></td><td>Weekdays, 08:30</td>
+            <td>{% if m %}{{ m.ran_at[:16] }} · {{ m.seeded }} created, {{ (m.raised or [])|length }} raised
+                {% if m.raised %}<div class="muted">{% for r in m.raised %}{{ r.symbol }} {{ r['from'] }} → {{ r.to }}{{ ', ' if not loop.last }}{% endfor %}</div>{% endif %}
+                {% if m.note %}<div class="muted">{{ m.note }}</div>{% endif %}
+                {% else %}<span class="muted">Not run yet</span>{% endif %}</td>
+            <td><button class="edit-btn" onclick="runJob('morning', this)">Run now</button></td></tr>
+        {% set p = info.jobs.profit %}
+        <tr><td><b>Profit data and flags</b></td><td>Daily, 07:30</td>
+            <td>{% if p %}{{ (p.finished_at or p.at or '')[:16] }} ·
+                {% if p.status == 'done' %}<span class="ok">done</span>: {{ p.symbols }} companies; {{ p.change_count or 0 }} ATH Profit flag(s) updated
+                {% elif p.status == 'held' %}<span class="held">flags held for review</span>
+                {% elif p.status == 'running' %}running…
+                {% else %}<span class="bad">failed</span>{% endif %}
+                {% if p.changes %}<div class="muted">{% for c in p.changes %}{{ c.symbol }} {{ c['from'] or '–' }} → {{ c.to }}{{ ', ' if not loop.last }}{% endfor %}</div>{% endif %}
+                {% if p.note %}<div class="muted">{{ p.note }}</div>{% endif %}
+                {% else %}<span class="muted">Not run yet</span>{% endif %}</td>
+            <td><button class="edit-btn" onclick="runJob('profit', this)">Run now</button></td></tr>
+        {% set cs = info.cards %}
+        <tr><td><b>Stock pages</b></td><td>After each scan and radar refresh</td>
+            <td>{{ cs.cards }} stored · {{ '%.1f'|format(cs.bytes / 1048576) }} MB · kept {{ cs.keep_days }} days</td>
+            <td><button class="edit-btn" onclick="runJob('cards', this)">Build now</button></td></tr>
+    </table>
+    <div class="muted" style="font-size: 0.82rem; margin-top: 8px;">Last schedule call: {{ sch.tick[:16] if sch.tick else 'none yet' }}.
+        <span id="jobMsg" class="msg"></span></div>
+</div>
+
+<div class="panel">
+    <h3>Read-only link for the team</h3>
+    <div class="muted" style="font-size: 0.85rem;">No login. Anyone with it can view the scanner, the radar and the stock pages; nobody can change or search anything.</div>
+    <div class="row"><input type="text" id="shareUrl" readonly>
+        <button class="edit-btn" onclick="copyField('shareUrl')">Copy</button>
+        <button class="edit-btn" onclick="regenerate('share-token')">New link</button></div>
+</div>
+
+<div class="panel">
+    <h3>Schedule</h3>
+    <div class="muted" style="font-size: 0.85rem;">The schedule calls this address every 15 minutes with the key in an <code>X-Live-Key</code> header.</div>
+    <div class="row"><input type="text" id="tickUrl" readonly><button class="edit-btn" onclick="copyField('tickUrl')">Copy</button></div>
+    <div class="row"><input type="password" id="cronKey" readonly value="{{ cron_key }}">
+        <button class="edit-btn" onclick="toggleKey()">Show</button>
+        <button class="edit-btn" onclick="copyField('cronKey')">Copy</button>
+        <button class="edit-btn" onclick="regenerate('cron-key')">New key</button></div>
+</div>
+
+<div class="panel">
+    <h3>Lists</h3>
+    <div style="font-size: 0.88rem;">Profit Manager universe: {% if scan.owner %}<b>{{ scan.owner.username }}</b> ({{ scan.owner.size }} stocks)
+        {% if scan.owner.user_id != current_user.id %}<button class="edit-btn" onclick="regenerate('owner')">Use mine instead</button>{% endif %}{% else %}not set{% endif %}</div>
+    <div style="font-size: 0.88rem; margin-top: 4px;">Fund holdings: {{ info.lists.funds.uploaded_at[:10] if info.lists.funds else 'not uploaded' }} ·
+        F&amp;O list: {{ info.lists.fno.uploaded_at[:10] if info.lists.fno else 'not uploaded' }}{% if info.lists.fno_due %} <span class="held">(due)</span>{% endif %} ·
+        <a href="{{ lists_url }}">Upload lists</a></div>
+</div>
+
+<details class="panel">
+    <summary style="cursor: pointer; font-weight: 700;">Recent runs</summary>
+    <div style="font-weight: 600; margin: 8px 0 4px;">Live scan</div>
+    <table class="log">{% for r in scan.runs_log %}<tr><td>{{ r.started_at[5:16] }}</td><td>{{ r.trigger }}</td><td>{{ r.status }}</td><td>{{ r.hits if r.hits is not none else '' }}</td><td class="muted">{{ r.message or '' }}</td></tr>{% else %}<tr><td class="muted">None yet.</td></tr>{% endfor %}</table>
+    <div style="font-weight: 600; margin: 10px 0 4px;">Exit Radar</div>
+    <table class="log">{% for r in rad.runs_log %}<tr><td>{{ r.started_at[5:16] }}</td><td>{{ r.trigger }}</td><td>{{ r.status }}</td><td class="muted">{{ r.message or '' }}</td></tr>{% else %}<tr><td class="muted">None yet.</td></tr>{% endfor %}</table>
+</details>
+</div>
+
+<script>
+    document.getElementById('shareUrl').value = new URL({{ share_path | tojson }}, location.origin).href;
+    document.getElementById('tickUrl').value = new URL({{ tick_path | tojson }}, location.origin).href;
+    function copyField(id) {
+        const el = document.getElementById(id);
+        if (navigator.clipboard && window.isSecureContext) { navigator.clipboard.writeText(el.value); return; }
+        const t = el.type; el.type = 'text'; el.select(); document.execCommand('copy'); el.type = t;
+    }
+    function toggleKey() { const k = document.getElementById('cronKey'); k.type = k.type === 'password' ? 'text' : 'password'; }
+    async function runJob(job, btn) {
+        btn.disabled = true;
+        const d = await (await fetch(`{{ url_for('live.api_job', job='JOB') }}`.replace('JOB', job), { method: 'POST' })).json();
+        document.getElementById('jobMsg').textContent = d.success ? 'Started; reload in a minute to see the result.' : d.error;
+        setTimeout(() => { btn.disabled = false; }, 3000);
+    }
+    async function regenerate(action) {
+        const warn = { 'share-token': 'Make a new link? The current one stops working for everyone who has it.',
+                       'cron-key': 'Make a new key? The schedule stops working until you update its secret.',
+                       'owner': 'Scan your own Profit Manager list on the schedule instead?' }[action];
+        if (!confirm(warn)) return;
+        const d = await (await fetch(`{{ url_for('live.api_settings', action='ACTION') }}`.replace('ACTION', action), { method: 'POST' })).json();
+        if (!d.success) { alert(d.error || 'Failed.'); return; }
+        if (action === 'share-token') document.getElementById('shareUrl').value = new URL(d.path, location.origin).href;
+        else if (action === 'cron-key') { const k = document.getElementById('cronKey'); k.value = d.key; k.type = 'text'; }
+        else location.reload();
+    }
+</script>
+{% endblock %}

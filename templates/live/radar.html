@@ -4,242 +4,140 @@
 {% include 'live/_theme.html' %}
 <div class="live-page">
 <style>
-    .public-bar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;
-                  font-size: 0.85rem; color: var(--text-muted); }
-    .live-title { margin: 0 0 4px; }
-    .live-sub { color: var(--text-muted); margin: 0 0 12px; font-size: 0.92rem; }
-    .status-line { font-size: 0.88rem; color: var(--text-muted); margin-bottom: 12px; display: flex;
-                   gap: 8px; align-items: center; flex-wrap: wrap; }
-    .status-line b { color: var(--text-color); }
-    .pill { padding: 3px 11px; border-radius: 999px; font-size: 0.82rem; font-weight: 600;
-            border: 1px solid var(--border-color); background: var(--card-bg); }
-    .pill.refreshing { background: #dbeafe; color: #1e40af; border-color: #93c5fd; }
-    .problem { margin: 0 0 12px; padding: 8px 12px; border-radius: 8px; font-size: 0.86rem;
-               background: #fee2e2; color: #991b1b; border: 1px solid #fca5a5; }
-    .notice { margin: 0 0 12px; padding: 8px 12px; border-radius: 8px; font-size: 0.86rem;
-              background: #fef3c7; color: #92400e; border: 1px solid #fcd34d; }
-    .actions { display: flex; gap: 8px; align-items: center; margin-bottom: 14px; flex-wrap: wrap; font-size: 0.85rem; }
-    .actions a { color: var(--primary-color); }
-    .fund { margin-bottom: 26px; }
-    .fund h3 { margin: 0 0 2px; }
-    .fund .desc { color: var(--text-muted); font-size: 0.84rem; margin: 0 0 8px; }
-    .tbl-wrap { overflow-x: auto; background: var(--card-bg); border: 1px solid var(--border-color); border-radius: 12px; }
-    table.radar { width: 100%; border-collapse: collapse; font-size: 0.86rem; }
-    table.radar th { text-align: left; padding: 8px 10px; font-size: 0.76rem; text-transform: uppercase;
-                     letter-spacing: 0.02em; cursor: pointer; white-space: nowrap; user-select: none; }
-    table.radar th.sorted::after { content: attr(data-dir); opacity: 0.8; }
-    /* Fixed column widths so headers sit over their values and every fund's table lines up. */
-    table.radar { table-layout: fixed; min-width: 900px; }
-    table.radar th.num, table.radar td.num { text-align: right; }
-    .fund-tabs { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; }
-    .fund-tab { display: inline-flex; align-items: center; gap: 6px; padding: 7px 14px; border-radius: 999px;
-                border: 1px solid var(--border-color); background: var(--card-bg); color: var(--text-color);
-                font-weight: 700; font-size: 0.88rem; cursor: pointer; }
-    .fund-tab:hover { background: var(--hover-bg); }
-    .fund-tab.on { background: var(--secondary-color); color: var(--white-color); border-color: var(--secondary-color); }
-    .fund-tab .fund-name { font-weight: 500; opacity: 0.8; }
-    .flagcount { min-width: 20px; padding: 0 6px; border-radius: 999px; font-size: 0.76rem; text-align: center;
-                 background: #dcfce7; color: #166534; }
-    .flagcount.some { background: #fee2e2; color: #991b1b; }
-    table.radar td { padding: 7px 10px; border-bottom: 1px solid var(--border-color); white-space: nowrap; }
-    table.radar tr.group td { background: var(--hover-bg); color: var(--text-muted); font-size: 0.78rem;
-                              font-weight: 700; text-transform: uppercase; letter-spacing: 0.03em; padding: 5px 10px; }
-    table.radar tr.cash td { color: var(--text-muted); }
-    .num { text-align: right; font-variant-numeric: tabular-nums; }
-    .chk { display: inline-block; padding: 1px 8px; border-radius: 6px; font-size: 0.78rem; font-weight: 700; }
-    .chk.ok { background: #dcfce7; color: #166534; } .chk.bad { background: #fee2e2; color: #991b1b; }
-    .chk.na { background: var(--hover-bg); color: var(--text-muted); font-weight: 600; }
-    .lvl { color: var(--text-muted); font-size: 0.8rem; margin-left: 6px; }
     .score { font-weight: 800; }
     .score.s0 { color: #b91c1c; } .score.s1 { color: #c2410c; } .score.s2 { color: #a16207; } .score.full { color: #15803d; }
     [data-theme="dark"] .score.s0 { color: #f87171; } [data-theme="dark"] .score.s1 { color: #fb923c; }
     [data-theme="dark"] .score.s2 { color: #facc15; } [data-theme="dark"] .score.full { color: #4ade80; }
     .rs-low { color: #b91c1c; font-weight: 700; } [data-theme="dark"] .rs-low { color: #f87171; }
-    .badge { display: inline-block; margin-left: 4px; padding: 0 5px; border-radius: 4px; font-size: 0.68rem;
-             font-weight: 700; vertical-align: middle; border: 1px solid currentColor; color: var(--text-muted); }
+    table.tw td.swing { text-align: right; font-variant-numeric: tabular-nums; }
+    table.tw td.swing.b0 { color: #b91c1c; font-weight: 700; background: rgba(220, 38, 38, 0.08); }
+    [data-theme="dark"] table.tw td.swing.b0 { color: #f87171; }
+    .pct { font-weight: 500; opacity: 0.75; margin-left: 4px; font-size: 0.8rem; }
     .editable { cursor: pointer; }
-    .editable:hover { outline: 1px dashed var(--border-color); outline-offset: 2px; }
-    .ov { margin-left: 4px; font-size: 0.8rem; }
+    .editable:hover { outline: 1px dashed var(--border-color); outline-offset: -3px; }
     td.reverted { box-shadow: inset 0 0 0 2px #f59e0b; }
-    .muted { color: var(--text-muted); }
+    .ov { margin-left: 4px; font-size: 0.8rem; }
+    tr.cash td { color: var(--text-muted); }
+    .fund-title.WM { color: var(--fund-wm); } .fund-title.GM { color: var(--fund-gm); } .fund-title.PM { color: var(--fund-pm); }
+    .tile .flagged { font-size: 0.85rem; color: var(--text-muted); }
+    .tile .flagged b { color: #b91c1c; } [data-theme="dark"] .tile .flagged b { color: #f87171; }
     .warn { cursor: help; margin-left: 4px; }
     .pop { position: absolute; z-index: 50; background: var(--card-bg); border: 1px solid var(--border-color);
            border-radius: 10px; padding: 10px 12px; box-shadow: 0 8px 24px rgba(0,0,0,0.18); font-size: 0.84rem;
-           max-width: 320px; white-space: normal; }
+           max-width: 320px; white-space: normal; color: var(--text-color); }
     .pop .row { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; align-items: center; }
     .pop input { width: 110px; padding: 4px 6px; border-radius: 6px; border: 1px solid var(--border-color);
                  background: var(--bg-color); color: var(--text-color); }
-    details.panel { background: var(--card-bg); border: 1px solid var(--border-color); border-radius: 12px;
-                    padding: 10px 16px; margin-bottom: 16px; }
-    details.panel > summary { cursor: pointer; font-weight: 700; }
-    .log { width: 100%; border-collapse: collapse; font-size: 0.8rem; margin-top: 6px; }
-    .log td { padding: 3px 6px; border-bottom: 1px solid var(--border-color); }
-    a.sym { color: inherit; text-decoration: none; }
-    a.sym:hover b { text-decoration: underline; }
+    .muted { color: var(--text-muted); }
 </style>
-
 {% if public %}
 <div class="public-bar"><span><b>Turtle Wealth</b> · Exit Radar</span><span>Read-only view</span></div>
 {% endif %}
 {% include 'live/_tabs.html' %}
 
-<h2 class="live-title">🎯 Exit Radar</h2>
-<p class="live-sub">Our funds' holdings, weakest first. Each check scores 1 when healthy and 0 when flagged:
-    latest quarter's profit at its all-time high, Supertrend (15, 4) positive, close at or above the last
-    swing low. RS is shown, not scored.</p>
-<div class="status-line" id="status"></div>
+<h2 class="t-title">Exit Radar</h2>
+<p class="t-sub" id="subLine">Our funds' holdings, weakest first</p>
+<div class="t-status" id="status"></div>
 <div id="problem"></div>
-
-{% if not public %}
-<div class="actions">
-    <button class="submit-btn" style="margin: 0;" id="btnRun" onclick="runNow()">Refresh now</button>
-    <span class="muted" id="runMsg"></span>
-    <span class="muted">Read-only link: <a id="shareLink" href="{{ share_path }}" target="_blank" rel="noopener">open</a> ·
-        <a href="#" onclick="copyShare(); return false;">copy</a></span>
-    <span class="muted">· Click a Supertrend or swing-low cell to override it.</span>
-</div>
-{% endif %}
-
-<div id="funds"></div>
-
-{% if not public %}
-<details class="panel">
-    <summary>Recent refreshes</summary>
-    <table class="log" id="runsLog"></table>
-</details>
-{% endif %}
-<details class="panel">
-    <summary>How it works</summary>
-    <ul style="font-size: 0.88rem; line-height: 1.7; margin: 8px 0 0;">
-        <li><b>Qtr profit:</b> the latest reported quarter against every quarter in the profit history (Profit
-            Manager's data). No data counts as flagged. Stocks only.</li>
-        <li><b>Supertrend (15, 4):</b> TradingView's own formula (ATR length 15, factor 4) on daily candles.
-            Positive = uptrend.</li>
-        <li><b>Swing low:</b> from TradingView's Zig Zag (5% deviation, pivot legs 9), the latest swing low
-            the line has since <i>turned up from</i>: a low counts once a swing high (a 5% rise, itself
-            confirmed 4 sessions later) has formed after it. The newest low at the end of the line is still
-            open and doesn't count yet (it shows in the tooltip); projected pivots are ignored.
-            Flagged when the close is below it.</li>
-        <li>ETFs are rated on Supertrend and swing low only, so they score out of 2. Cash is listed, not rated.</li>
-        <li>Prices are Yahoo Finance's, unadjusted, like a TradingView chart with ADJ off. Refreshed every
-            morning at 08:00 IST from the previous session's close. Before 16:00 today's candle is left out,
-            so a refresh during market hours also reads the previous session.</li>
-        <li>Overrides (logged in) replace the computed Supertrend rating or swing low until a refresh computes a
-            different value; then the override is dropped and the cell is outlined for a re-check.</li>
-    </ul>
-</details>
+<div class="tiles" id="tiles"></div>
+<div id="fund"></div>
+<p class="t-foot">Refreshes on its own every morning at 08:00 IST from the previous session's close. Click a symbol for its stock page{% if not public %}; click a Supertrend or swing-low cell to override it{% endif %} ·
+    <a href="{{ tabs.how }}">How it works</a></p>
 </div>
 
 <script>
     const IS_PUBLIC = {{ 'true' if public else 'false' }};
     const STOCK_BASE = {{ stock_base | tojson }};
     const STATE_URL = {{ state_url | tojson }};
-    const RUN_URL = {{ (url_for('live.radar_run') if not public else '') | tojson }};
     const OVERRIDE_URL = {{ (url_for('live.radar_override') if not public else '') | tojson }};
     let STATE = {{ state | tojson }};
-    let shownRunId = null;
+    let shownRunId;            // undefined until the first render, so an empty state renders too
     const sortState = {};
     const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
     const MONTHS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+    const DAYS = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
     const fmtDay = iso => { if (!iso) return ''; const [y, m, d] = iso.split('-').map(Number); return `${d} ${MONTHS[m - 1]} ${y}`; };
+    const fmtLongDay = iso => { if (!iso) return ''; const [y, m, d] = iso.split('-').map(Number);
+                                return `${DAYS[new Date(Date.UTC(y, m - 1, d)).getUTCDay()]} ${d} ${MONTHS[m - 1]} ${y}`; };
     const fmtStamp = s => { const m = /^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2})/.exec(s || ''); return m ? `${Number(m[3])} ${MONTHS[Number(m[2]) - 1]}, ${m[4]}:${m[5]}` : (s || ''); };
     const num = (v, d = 2) => (v === null || v === undefined) ? '–' : Number(v).toLocaleString('en-IN', { minimumFractionDigits: d, maximumFractionDigits: d });
 
-    // Sortable columns: key -> value for sorting
     const COLS = [
-        ['symbol', 'Symbol', r => r.symbol, 's'],
-        ['close', 'Close', r => r.close, 'n'],
-        ['profit', 'Qtr profit', r => r.scores ? r.scores.profit : null, 'n'],
-        ['supertrend', 'Supertrend (15, 4)', r => r.scores ? r.scores.supertrend : null, 'n'],
-        ['swing', 'Swing low', r => r.scores ? r.scores.swing : null, 'n'],
-        ['total', 'Score', r => r.scores ? r.total / r.max_total : null, 'n'],
-        ['rs', 'RS', r => r.rs, 'n'],
+        ['symbol', 'Symbol', r => r.symbol, 's', ''],
+        ['name', 'Company', r => r.name || '', 's', ''],
+        ['close', 'Close', r => r.close, 'n', 'num'],
+        ['total', 'Score', r => r.scores ? r.total / r.max_total : null, 'n', 'num'],
+        ['profit', 'Qtr Profit', r => r.scores ? r.scores.profit : null, 'n', 'mid'],
+        ['supertrend', 'Supertrend', r => r.scores ? r.scores.supertrend : null, 'n', 'mid'],
+        ['swing', 'Swing Low', r => r.swing_pct, 'n', 'num'],
+        ['rs', 'RS', r => r.rs, 'n', 'num'],
     ];
 
-    function chk(ok, label, tip) {
-        return `<span class="chk ${ok ? 'ok' : 'bad'}" title="${esc(tip || '')}">${ok ? '✓' : '✗'} ${esc(label)}</span>`;
-    }
     function ovMark(r, field) {
         const o = (r.overrides || {})[field];
         if (!o) return '';
         const by = o.set_by ? ` by ${o.set_by}` : '';
         if (o.status === 'reverted') {
             const was = field === 'supertrend' ? (o.value < 0 ? 'Positive' : 'Negative') : num(o.value);
-            return `<span class="ov" title="${esc(`Your override (${was}, set ${fmtStamp(o.set_at)}${by}) was dropped on ${fmtStamp(o.reverted_at)}: the computed value changed. Re-check.`)}">↺</span>`;
+            return `<span class="ov" title="${esc(`Override (${was}, set ${fmtStamp(o.set_at)}${by}) dropped on ${fmtStamp(o.reverted_at)}: the computed value changed. Re-check.`)}">↺</span>`;
         }
         return `<span class="ov" title="${esc(`Overridden ${fmtStamp(o.set_at)}${by}. Holds until the computed value changes.`)}">✎</span>`;
     }
-    function profitCell(r) {
-        if (r.kind !== 'stock') return '<span class="chk na">not rated</span>';
+    function editAttrs(r, field) {
+        const rev = r.overrides && r.overrides[field] && r.overrides[field].status === 'reverted' ? ' reverted' : '';
+        if (IS_PUBLIC || r.error) return { cls: rev, on: '' };
+        return { cls: ` editable${rev}`, on: ` onclick="editOverride(event, '${esc(r.symbol)}', '${field}')"` };
+    }
+    function profitTd(r) {
+        if (r.kind !== 'stock') return '<td class="na" title="ETFs are rated on Supertrend and swing low only">–</td>';
         const p = r.profit || {};
-        if (p.qtr_ath === 'Y') return chk(true, 'At ATH', `Latest quarter ${num(p.latest, 0)} is the highest of ${p.quarters} quarters.`);
-        if (p.qtr_ath === 'N') return chk(false, 'Below ATH', `Latest quarter ${num(p.latest, 0)} vs peak ${num(p.peak, 0)} (${p.quarters} quarters).`);
-        return chk(false, 'No data', 'No profit history for this symbol, so it is not shown to be healthy.');
+        const tip = p.qtr_ath === 'N' || p.qtr_ath === 'Y'
+            ? `Latest quarter ${num(p.latest, 0)} vs peak ${num(p.peak, 0)} (${p.quarters} quarters)` : 'No profit history';
+        return `<td class="${r.scores.profit ? 'b1' : 'b0'}" title="${esc(tip)}">${r.scores.profit}</td>`;
     }
-    function stCell(r) {
-        if (r.error) return chk(false, 'No data', r.error);
-        const d = r.st_dir_eff;
-        if (d === null || d === undefined) return chk(false, 'No data', 'Not enough history yet.');
-        const tip = `Supertrend ${num(r.supertrend)}${r.st_since ? `, ${r.st_dir === -1 ? 'up' : 'down'} since ${fmtDay(r.st_since)}` : ''}.`;
-        return chk(d === -1, d === -1 ? 'Positive' : 'Negative', tip) + `<span class="lvl">${num(r.supertrend)}</span>` + ovMark(r, 'supertrend');
+    function stTd(r) {
+        const e = editAttrs(r, 'supertrend');
+        if (r.error || r.st_dir_eff === null || r.st_dir_eff === undefined)
+            return `<td class="b0${e.cls}"${e.on} title="${esc(r.error || 'Not enough history yet')}">0</td>`;
+        const tip = `Supertrend ${num(r.supertrend)}, ${r.st_dir_eff === -1 ? 'positive' : 'negative'}${r.st_since ? ` since ${fmtDay(r.st_since)}` : ''}`;
+        return `<td class="${r.scores.supertrend ? 'b1' : 'b0'}${e.cls}"${e.on} title="${esc(tip)}">${r.scores.supertrend}${ovMark(r, 'supertrend')}</td>`;
     }
-    function swingCell(r) {
-        if (r.error) return chk(false, 'No data', r.error);
+    function swingTd(r) {
+        const e = editAttrs(r, 'swing_low');
         const sl = r.swing_low_eff;
-        if (!sl) return chk(false, 'None yet', 'No confirmed swing low in the history yet.');
-        const pct = r.swing_pct !== null ? `${r.swing_pct >= 0 ? '+' : ''}${num(r.swing_pct)}%` : '';
-        let tip = r.swing_low_date ? `Swing low of ${fmtDay(r.swing_low_date)}, confirmed by the swing high of ${num(r.swing_turn_high)} on ${fmtDay(r.swing_turn_date)}. Close is ${pct} from it.` : '';
-        if (r.swing_low_open) tip += ` Newer low of ${num(r.swing_low_open)} (${fmtDay(r.swing_low_open_date)}) is still open: it counts once a swing high forms after it.`;
-        return chk(r.scores.swing === 1, num(sl), tip) + `<span class="lvl">${pct}</span>` + ovMark(r, 'swing_low');
+        if (r.error || !sl) return `<td class="swing b0${e.cls}"${e.on} title="${esc(r.error || 'No turned swing low yet')}">–</td>`;
+        const pct = r.swing_pct !== null && r.swing_pct !== undefined ? `${r.swing_pct >= 0 ? '+' : ''}${num(r.swing_pct, 1)}%` : '';
+        let tip = r.swing_low_date ? `Swing low of ${fmtDay(r.swing_low_date)}, turned up to ${num(r.swing_turn_high)} on ${fmtDay(r.swing_turn_date)}.` : '';
+        if (r.swing_low_open) tip += ` A newer low of ${num(r.swing_low_open)} (${fmtDay(r.swing_low_open_date)}) hasn't turned yet.`;
+        return `<td class="swing ${r.scores.swing ? '' : 'b0'}${e.cls}"${e.on} title="${esc(tip)}">${num(sl)}<span class="pct">${pct}</span>${ovMark(r, 'swing_low')}</td>`;
     }
-    function scoreCell(r) {
-        const cls = r.total === r.max_total ? 'full' : `s${r.total}`;
-        return `<span class="score ${cls}">${r.total}/${r.max_total}</span>`;
-    }
-    function rsCell(r) {
-        if (r.rs === null || r.rs === undefined) return '<span class="muted">–</span>';
-        const tip = `Anchored RS vs Nifty 500 over ${r.rs_window} sessions${r.rs_anchor_date ? ` from ${r.rs_anchor_date}` : ''}; ATH ${num(r.rs_ath)}.`;
-        return `<span class="${r.rs < 100 ? 'rs-low' : ''}" title="${esc(tip)}">${num(r.rs)}</span>`;
-    }
-    function symbolCell(r) {
-        let html = `<a class="sym" href="${STOCK_BASE}/${encodeURIComponent(r.symbol)}" title="Open the stock detail page"><b>${esc(r.symbol)}</b></a>`;
-        if (r.kind === 'etf') html += '<span class="badge">ETF</span>';
-        if (r.error) html += `<span class="warn" title="${esc(r.error)}">⚠️</span>`;
+    function rowHtml(r) {
+        if (r.kind === 'cash') return `<tr class="cash"><td>${esc(r.symbol)}</td><td colspan="${COLS.length - 1}">Cash, not rated</td></tr>`;
+        let sym = `<a class="sym" href="${STOCK_BASE}/${encodeURIComponent(r.symbol)}">${esc(r.symbol)}</a>`;
+        if (r.kind === 'etf') sym += '<span class="fb">ETF</span>';
+        if (r.error) sym += `<span class="warn" title="${esc(r.error)}">⚠️</span>`;
         for (const m of (r.special_missing || [])) {
-            html += `<span class="warn" title="${esc(`Yahoo has no candle for the ${m.name} of ${fmtDay(m.date)} and none is stored for this stock yet (turtle_live/special_sessions.json), so its Supertrend and swing low may differ slightly from TradingView.`)}">⚠️</span>`;
+            sym += `<span class="warn" title="${esc(`Yahoo has no candle for the ${m.name} of ${fmtDay(m.date)} and none is stored for this stock yet (turtle_live/special_sessions.json), so its Supertrend and swing low may differ slightly from TradingView.`)}">⚠️</span>`;
         }
-        return html;
+        const cls = r.total === r.max_total ? 'full' : `s${r.total}`;
+        const rs = r.rs === null || r.rs === undefined ? '–'
+            : `<span class="${r.rs < 100 ? 'rs-low' : ''}" title="${esc(`RS vs Nifty 500 over ${r.rs_window} sessions; high ${num(r.rs_ath)}. Shown, not scored.`)}">${num(r.rs)}</span>`;
+        return `<tr><td>${sym}</td><td class="company" title="${esc(r.name || '')}">${esc(r.name || '')}</td>
+            <td class="num">${num(r.close)}</td><td class="num"><span class="score ${cls}">${r.total}/${r.max_total}</span></td>
+            ${profitTd(r)}${stTd(r)}${swingTd(r)}<td class="num">${rs}</td></tr>`;
     }
-
     function sorted(code, rows) {
         const st = sortState[code] || { col: 'total', dir: 1 };
         const col = COLS.find(c => c[0] === st.col);
-        // Stable sort with no tie-break: equal values keep the fund sheet's order.
+        // Stable sort, no tie-break: equal values keep the fund sheet's order.
         return rows.map((r, i) => [r, i]).sort((a, b) => {
             let x = col[2](a[0]), y = col[2](b[0]);
-            if (col[3] === 'n') { x = x === null || x === undefined ? -Infinity : x; y = y === null || y === undefined ? -Infinity : y; }
-            else { x = String(x); y = String(y); }
+            if (col[3] === 'n') { x = x ?? -Infinity; y = y ?? -Infinity; } else { x = String(x); y = String(y); }
             return ((x < y ? -1 : x > y ? 1 : 0) * st.dir) || (a[1] - b[1]);
         }).map(p => p[0]);
     }
 
-    function rowHtml(r) {
-        if (r.kind === 'cash') return `<tr class="cash"><td>${esc(r.symbol)} <span class="badge">CASH</span></td><td colspan="6" class="muted">listed, not rated</td></tr>`;
-        const revST = r.overrides && r.overrides.supertrend && r.overrides.supertrend.status === 'reverted';
-        const revSL = r.overrides && r.overrides.swing_low && r.overrides.swing_low.status === 'reverted';
-        const ed = IS_PUBLIC || r.error ? '' : 'editable';
-        return `<tr>
-            <td>${symbolCell(r)}</td>
-            <td class="num">${num(r.close)}</td>
-            <td>${profitCell(r)}</td>
-            <td class="${ed} ${revST ? 'reverted' : ''}" ${ed ? `onclick="editOverride(event, '${esc(r.symbol)}', 'supertrend')"` : ''}>${stCell(r)}</td>
-            <td class="${ed} ${revSL ? 'reverted' : ''}" ${ed ? `onclick="editOverride(event, '${esc(r.symbol)}', 'swing_low')"` : ''}>${swingCell(r)}</td>
-            <td class="num">${scoreCell(r)}</td>
-            <td class="num">${rsCell(r)}</td>
-        </tr>`;
-    }
-
-    // One fund at a time, in sub-tabs. The chosen tab is remembered per browser.
+    // One fund at a time; the tiles are the tabs. The choice is remembered per browser.
     let activeFund = null;
     try { activeFund = localStorage.getItem('radarFund'); } catch (e) { /* private mode */ }
     function showFund(code) {
@@ -247,56 +145,46 @@
         try { localStorage.setItem('radarFund', code); } catch (e) { /* ignore */ }
         renderFunds(STATE);
     }
-    const COL_WIDTHS = ['15%', '10%', '13%', '20%', '22%', '9%', '11%'];
 
     function renderFunds(s) {
-        const box = document.getElementById('funds');
+        const tiles = document.getElementById('tiles'), box = document.getElementById('fund');
         if (!s.funds.some(f => f.rows.length)) {
-            box.innerHTML = `<div class="tbl-wrap"><div style="padding: 16px;" class="muted">No fund holdings yet.${IS_PUBLIC ? '' : ' Upload them under Tools → Fund &amp; F&amp;O Lists.'}</div></div>`;
+            tiles.innerHTML = '';
+            box.innerHTML = '<div class="t-wrap"><div class="t-empty">No fund holdings yet.</div></div>';
             return;
         }
         if (!s.funds.some(f => f.code === activeFund)) activeFund = s.funds[0].code;
-        const tabs = s.funds.map(f => `<button class="fund-tab ${f.code === activeFund ? 'on' : ''}" onclick="showFund('${f.code}')">
-                ${esc(f.code)} <span class="fund-name">${esc(f.name)}</span>
-                <span class="flagcount ${f.counts.flagged ? 'some' : ''}" title="Holdings with at least one flag">${f.counts.flagged}</span></button>`).join('');
+        tiles.innerHTML = s.funds.map(f => {
+            const n = f.rows.filter(r => r.kind !== 'cash').length;
+            return `<button class="tile ${f.code === activeFund ? 'on' : ''}" onclick="showFund('${f.code}')">
+                <div class="label">${esc(f.name)}</div><div class="value">${n}</div>
+                <div class="flagged">${f.counts.flagged ? `<b>${f.counts.flagged}</b> flagged` : 'none flagged'}</div></button>`;
+        }).join('');
         const f = s.funds.find(x => x.code === activeFund);
         const st = sortState[f.code] || { col: 'total', dir: 1 };
-        const head = COLS.map(([col, label, , kind]) => {
-            const on = st.col === col;
-            const align = ['close', 'total', 'rs'].includes(col) ? 'num' : '';
-            return `<th class="${align} ${on ? 'sorted' : ''}" data-dir="${on ? (st.dir > 0 ? ' ▲' : ' ▼') : ''}" onclick="sortBy('${f.code}', '${col}')">${label}</th>`;
-        }).join('');
-        const stocks = sorted(f.code, f.rows.filter(r => r.kind === 'stock'));
-        const etfs = sorted(f.code, f.rows.filter(r => r.kind === 'etf'));
-        const cash = f.rows.filter(r => r.kind === 'cash');
-        let body = stocks.map(rowHtml).join('');
-        if (etfs.length) body += `<tr class="group"><td colspan="7">ETFs · rated on Supertrend and swing low</td></tr>` + etfs.map(rowHtml).join('');
-        if (cash.length) body += `<tr class="group"><td colspan="7">Cash</td></tr>` + cash.map(rowHtml).join('');
-        const c = f.counts;
-        box.innerHTML = `<div class="fund-tabs">${tabs}</div>
-            <div class="fund"><p class="desc"><b>${esc(f.code)} · ${esc(f.name)}</b> · ${c.stocks} stock${c.stocks === 1 ? '' : 's'}${c.etfs ? `, ${c.etfs} ETF${c.etfs > 1 ? 's' : ''}` : ''} · <b>${c.flagged}</b> with at least one flag</p>
-            <div class="tbl-wrap"><table class="radar"><colgroup>${COL_WIDTHS.map(w => `<col style="width: ${w}">`).join('')}</colgroup>
-            <thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div></div>`;
+        const head = COLS.map(([k, label, , , cls]) =>
+            `<th class="${cls}" onclick="sortBy('${f.code}','${k}')">${label}${st.col === k ? (st.dir > 0 ? ' ▲' : ' ▼') : ''}</th>`).join('');
+        const rows = [...sorted(f.code, f.rows.filter(r => r.kind === 'stock')),
+                      ...sorted(f.code, f.rows.filter(r => r.kind === 'etf')),
+                      ...f.rows.filter(r => r.kind === 'cash')];
+        const n = f.rows.filter(r => r.kind !== 'cash').length;
+        box.innerHTML = `<h3 class="t-section fund-title ${esc(f.code)}">${esc(f.name)} (${esc(f.code)}) · ${n}</h3>
+            <div class="t-wrap"><table class="tw"><thead><tr>${head}</tr></thead><tbody>${rows.map(rowHtml).join('')}</tbody></table></div>`;
     }
 
     function renderStatus(s) {
         const run = s.run;
-        let html = '';
-        if (s.running) html += `<span class="pill refreshing" title="${esc(s.running.message)}">↻ Refreshing since ${(s.running.started_at || '').slice(11, 16)}</span>`;
-        html += run ? `<span>Updated <b>${fmtStamp(run.finished_at)} IST</b> · prices of <b>${fmtDay(run.session_date)}</b></span>`
-                    : '<span>Not refreshed yet.</span>';
-        html += `<span>· next refresh ${fmtStamp(s.next_refresh)}</span>`;
-        if (s.running && run) html += '<span>· showing these readings until the refresh finishes</span>';
+        document.getElementById('subLine').textContent = "Our funds' holdings, weakest first"
+            + (run && run.session_date ? ` · close of ${fmtLongDay(run.session_date)}` : '');
+        let html = '<span class="pill">Daily at 08:00</span>';
+        if (s.running) html += `<span class="pill blue" title="${esc(s.running.message)}">↻ Updating</span>`;
+        html += run ? `<span>Updated <b>${fmtStamp(run.finished_at)} IST</b> · next ${fmtStamp(s.next_refresh)}</span>`
+                    : '<span>Not refreshed yet; it runs on its own.</span>';
         document.getElementById('status').innerHTML = html;
         const p = s.problem;
-        let msg = p ? `<div class="problem">The ${(p.at || '').slice(11, 16)} refresh ${p.status === 'skipped' ? 'was skipped' : 'failed'}: ${esc(p.message)}${run ? ' Showing the previous readings.' : ''}</div>` : '';
-        if (s.reverted) msg += `<div class="notice">${s.reverted} override${s.reverted > 1 ? 's were' : ' was'} dropped because the computed value changed. Outlined below for a re-check${IS_PUBLIC ? '' : '; click the cell to dismiss or set it again'}.</div>`;
+        let msg = p ? `<div class="t-note bad">The ${(p.at || '').slice(11, 16)} refresh ${p.status === 'skipped' ? 'was skipped' : 'failed'}${p.message ? ` (${esc(p.message)})` : ''}. Showing the previous readings; it retries on its own.</div>` : '';
+        if (s.reverted) msg += `<div class="t-note">${s.reverted} override${s.reverted > 1 ? 's were' : ' was'} dropped because the computed value changed (outlined below).</div>`;
         document.getElementById('problem').innerHTML = msg;
-        if (!IS_PUBLIC) {
-            document.getElementById('runsLog').innerHTML = (s.runs_log || []).map(r =>
-                `<tr><td>${fmtStamp(r.started_at)}</td><td>${esc(r.trigger || '')}</td><td>${esc(r.status)}</td><td class="muted">${esc(r.message || '')}</td></tr>`).join('')
-                || '<tr><td class="muted">No refreshes yet.</td></tr>';
-        }
     }
 
     function render(s, force) {
@@ -320,20 +208,7 @@
         pollTimer = setTimeout(poll, STATE && STATE.running ? 8000 : 120000);
     }
 
-    // ---------------- logged-in actions ----------------
-    async function runNow() {
-        const msg = document.getElementById('runMsg');
-        msg.textContent = 'Starting...';
-        const d = await (await fetch(RUN_URL, { method: 'POST' })).json();
-        msg.textContent = d.success ? 'Refreshing. These readings stay up until it finishes.' : d.error;
-        poll();
-    }
-    function copyShare() {
-        const url = new URL(document.getElementById('shareLink').getAttribute('href'), location.origin).href;
-        if (navigator.clipboard && window.isSecureContext) { navigator.clipboard.writeText(url); return; }
-        const tmp = document.createElement('textarea'); tmp.value = url; document.body.appendChild(tmp);
-        tmp.select(); document.execCommand('copy'); tmp.remove();
-    }
+    // ---------------- overrides (logged in) ----------------
     function closePop() { const p = document.getElementById('ovPop'); if (p) p.remove(); }
     async function saveOverride(symbol, field, value) {
         const d = await (await fetch(OVERRIDE_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' },
