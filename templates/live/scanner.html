@@ -1,0 +1,446 @@
+{% extends "base.html" %}
+{% block title %}Live ATH Scanner{% endblock %}
+{% block content %}
+{% include 'live/_theme.html' %}
+<div class="live-page">
+<style>
+    .public-bar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;
+                  font-size: 0.85rem; color: var(--text-muted); }
+    .live-title { margin: 0 0 4px; }
+    .live-sub { color: var(--text-muted); margin: 0 0 12px; font-size: 0.92rem; }
+    .pills { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 12px; }
+    .pill { padding: 3px 11px; border-radius: 999px; font-size: 0.82rem; font-weight: 600;
+            border: 1px solid var(--border-color); background: var(--card-bg); }
+    .pill.open { background: #dcfce7; color: #166534; border-color: #86efac; }
+    .pill.after { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    .pill.closed { color: var(--text-muted); }
+    .pill.refreshing { background: #dbeafe; color: #1e40af; border-color: #93c5fd; }
+    .status-line { font-size: 0.88rem; color: var(--text-muted); }
+    .status-line b { color: var(--text-color); }
+    .problem { margin: 0 0 12px; padding: 8px 12px; border-radius: 8px; font-size: 0.86rem;
+               background: #fee2e2; color: #991b1b; border: 1px solid #fca5a5; }
+    .note { margin: 0 0 12px; font-size: 0.84rem; color: var(--text-muted); }
+    .actions { display: flex; gap: 8px; align-items: center; margin-bottom: 14px; flex-wrap: wrap; }
+    .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin-bottom: 20px; }
+    .kpi { background: var(--card-bg); border: 1px solid var(--border-color); border-radius: 12px; padding: 12px 16px; }
+    .kpi .label { font-size: 0.82rem; color: var(--text-muted); }
+    .kpi .value { font-size: 1.9rem; font-weight: 700; line-height: 1.2; }
+    .section { margin-bottom: 22px; }
+    .section h3 { margin: 0 0 2px; }
+    .section .desc { color: var(--text-muted); font-size: 0.84rem; margin: 0 0 8px; }
+    .tbl-wrap { overflow-x: auto; background: var(--card-bg); border: 1px solid var(--border-color); border-radius: 12px; }
+    table.live { width: 100%; border-collapse: collapse; font-size: 0.86rem; }
+    /* Header colours come from the app's own th style (white on navy). */
+    table.live th { text-align: left; padding: 8px 10px; font-size: 0.76rem; text-transform: uppercase;
+                    letter-spacing: 0.02em; border-bottom: 1px solid var(--border-color);
+                    cursor: pointer; white-space: nowrap; user-select: none; }
+    table.live th.sorted::after { content: attr(data-dir); opacity: 0.7; }
+    table.live td { padding: 7px 10px; border-bottom: 1px solid var(--border-color); white-space: nowrap; }
+    table.live tr:last-child td { border-bottom: none; }
+    table.live tr:hover td { background: var(--hover-bg); }
+    .num { text-align: right; font-variant-numeric: tabular-nums; }
+    .empty { padding: 16px; color: var(--text-muted); font-size: 0.88rem; }
+    .yn { display: inline-block; min-width: 22px; text-align: center; padding: 1px 6px; border-radius: 5px;
+          font-size: 0.78rem; font-weight: 700; }
+    .yn.Y { background: #dcfce7; color: #166534; } .yn.N { background: #fee2e2; color: #991b1b; }
+    .yn.NA { background: var(--hover-bg); color: var(--text-muted); }
+    .cat { padding: 2px 8px; border-radius: 6px; font-size: 0.76rem; font-weight: 700; }
+    .cat.FUND { background: #dcfce7; color: #166534; } .cat.PROP { background: #dbeafe; color: #1e40af; }
+    .cat.BOTH { background: #ede9fe; color: #5b21b6; } .cat.NONE { background: var(--hover-bg); color: var(--text-muted); }
+    .badge { display: inline-block; margin-left: 4px; padding: 0 5px; border-radius: 4px; font-size: 0.68rem;
+             font-weight: 700; vertical-align: middle; border: 1px solid currentColor; }
+    .badge.WM { color: var(--fund-wm); } .badge.GM { color: var(--fund-gm); } .badge.PM { color: var(--fund-pm); }
+    .badge.FNO { color: #1d4ed8; border-style: dashed; }
+    [data-theme="dark"] .badge.FNO { color: #93c5fd; }
+    .up { color: #15803d; } .down { color: #b91c1c; }
+    [data-theme="dark"] .up { color: #4ade80; } [data-theme="dark"] .down { color: #f87171; }
+    .warn { cursor: help; margin-left: 4px; }
+    details.panel { background: var(--card-bg); border: 1px solid var(--border-color); border-radius: 12px;
+                    padding: 10px 16px; margin-bottom: 16px; }
+    details.panel > summary { cursor: pointer; font-weight: 700; }
+    .setting { padding: 10px 0; border-top: 1px solid var(--border-color); font-size: 0.88rem; }
+    .setting:first-of-type { border-top: none; }
+    .setting .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 6px; }
+    .setting input[type=text], .setting input[type=password] {
+        flex: 1; min-width: 240px; padding: 6px 8px; border-radius: 6px; border: 1px solid var(--border-color);
+        background: var(--bg-color); color: var(--text-color); font-family: monospace; font-size: 0.82rem; }
+    .muted { color: var(--text-muted); }
+    .log { width: 100%; border-collapse: collapse; font-size: 0.8rem; margin-top: 6px; }
+    .log td { padding: 3px 6px; border-bottom: 1px solid var(--border-color); }
+</style>
+
+{% if public %}
+<div class="public-bar"><span><b>Turtle Wealth</b> · Live ATH Scanner</span><span>Read-only view</span></div>
+{% endif %}
+
+<h2 class="live-title">⚡ Live ATH Scanner</h2>
+<p class="live-sub" id="subLine"></p>
+<div class="pills" id="pills"></div>
+<div id="problem"></div>
+
+{% if not public %}
+<div class="actions">
+    <button class="submit-btn" style="margin: 0;" id="btnRun" onclick="runNow()">Run scan now ⚡</button>
+    <span class="muted" id="runMsg" style="font-size: 0.85rem;"></span>
+</div>
+{% endif %}
+
+<div class="kpis" id="kpis"></div>
+<div id="awaiting"></div>
+<div id="sections"></div>
+
+{% if not public %}
+<details class="panel" id="settingsPanel">
+    <summary>Sharing & schedule</summary>
+    <div class="setting" id="ownerSetting"></div>
+    <div class="setting">
+        <b>Read-only link for the team</b> <span class="muted">— no login; anyone with it can view, nobody can change anything.</span>
+        <div class="row">
+            <input type="text" id="shareUrl" readonly>
+            <button class="edit-btn" onclick="copyField('shareUrl')">Copy</button>
+            <button class="edit-btn" onclick="regenerate('share-token')">New link</button>
+        </div>
+        <div class="muted" style="margin-top: 4px; font-size: 0.8rem;">A new link stops the old one working.</div>
+    </div>
+    <div class="setting">
+        <b>Scheduler key</b> <span class="muted">— lets the GitHub schedule start scans. Setup steps come at the end of the build.</span>
+        <div class="row">
+            <input type="password" id="cronKey" readonly value="{{ cron_key }}">
+            <button class="edit-btn" onclick="toggleKey()">Show</button>
+            <button class="edit-btn" onclick="copyField('cronKey')">Copy</button>
+            <button class="edit-btn" onclick="regenerate('cron-key')">New key</button>
+        </div>
+        <div class="muted" style="margin-top: 4px; font-size: 0.8rem;" id="scheduleHealth"></div>
+    </div>
+    <div class="setting">
+        <b>Morning baseline job</b> <span class="muted">— 08:30 IST: creates missing ATH baselines and raises them from the last session's high, unless you ran EOD Sync after that close.</span>
+        <div id="morningSummary" style="margin-top: 6px;"></div>
+        <div class="row"><button class="edit-btn" onclick="runMorning()">Run it now</button>
+            <span class="muted" id="morningMsg" style="font-size: 0.82rem;"></span></div>
+    </div>
+    <div class="setting">
+        <b>Recent runs</b>
+        <table class="log" id="runsLog"></table>
+    </div>
+</details>
+{% endif %}
+
+<details class="panel">
+    <summary>How it works</summary>
+    <ul style="font-size: 0.88rem; line-height: 1.7; margin: 8px 0 0;">
+        <li>Scans your Profit Manager list every 15 minutes on weekdays, 09:15 to 16:15 IST, with exactly the
+            EOD ATH Scanner's rules: today's high at or above the previous all-time high, then green candle,
+            close above the ATH, ATH outperformance against the Nifty 500, and profit at ATH (Dual).</li>
+        <li>It never changes your ATH baselines or the EOD scanner's results. A new run replaces these tables
+            only once it has finished.</li>
+        <li>Sections follow your dashboard's GO rules. An F&O stock with profit at an all-time high is
+            <b>FUND + PROP</b> and appears under both GO sections.</li>
+        <li>Only today's candles count. Before the first trade, on a holiday or at the weekend the latest
+            results stay on screen, marked with their session.</li>
+        <li>Prices come from Yahoo Finance and can lag the exchange. After 15:30 the price may not yet be NSE's
+            official close from the closing auction, so those runs are marked provisional. The EOD scan
+            remains the record for the day.</li>
+        <li>Badges show which of our funds hold a stock (WM, GM, PM) and whether it's an F&O stock.</li>
+    </ul>
+</details>
+</div>
+
+<script>
+    const IS_PUBLIC = {{ 'true' if public else 'false' }};
+    const STATE_URL = {{ state_url | tojson }};
+    let STATE = {{ state | tojson }};
+    let shownRunId = null;
+    const sortState = {};
+    const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+
+    const SECTIONS = [
+        ['go_fund', 'GO now · FUND', 'Profit at an all-time high and ATH outperformance, with a green candle closing above the previous ATH. Includes FUND + PROP stocks.'],
+        ['go_prop', 'GO now · PROP', 'F&O stocks with ATH outperformance, a green candle and a close above the previous ATH. Includes FUND + PROP stocks.'],
+        ['at_ath', 'At ATH, not triggered', 'Qualify for FUND or PROP, but the candle is red or the price is not closing above the previous ATH.'],
+        ['no_entry', 'No entry', 'Reached the ATH but do not qualify: no ATH outperformance, or neither profit at ATH nor F&O.'],
+    ];
+    const COLS = [
+        ['symbol', 'Symbol', 's'], ['ltp', 'LTP', 'n'], ['day_high', 'Day high', 'n'],
+        ['trigger_price', 'Prev ATH', 'n'], ['pct_vs_ath', 'vs ATH', 'n'],
+        ['green_candle', 'Green', 's'], ['close_gt_ath', 'Close > ATH', 's'],
+        ['ath_outperformance', 'ATH O.P.', 's'], ['current_rs', 'RS now / ATH', 'n'],
+        ['profit_meets', 'Profit', 's'], ['category', 'Category', 's'],
+    ];
+
+    // ---------------- formatting ----------------
+    const MONTHS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+    const DAYS = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+    function fmtDay(iso) {            // '2026-12-16' -> 'Wed 16 Dec 2026'
+        if (!iso) return '';
+        const [y, m, d] = iso.split('-').map(Number);
+        const dt = new Date(Date.UTC(y, m - 1, d));
+        return `${DAYS[dt.getUTCDay()]} ${d} ${MONTHS[m - 1]} ${y}`;
+    }
+    function fmtStamp(stamp) {        // '2026-12-16 11:16:05' -> '16 Dec, 11:16'
+        if (!stamp) return '';
+        const m = /^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2})/.exec(stamp);
+        return m ? `${Number(m[3])} ${MONTHS[Number(m[2]) - 1]}, ${m[4]}:${m[5]}` : stamp;
+    }
+    const hhmm = stamp => (stamp || '').slice(11, 16);
+    function ago(epoch) {
+        if (!epoch) return '';
+        const mins = Math.max(0, Math.round((Date.now() / 1000 - epoch) / 60));
+        if (mins < 1) return 'just now';
+        if (mins < 60) return `${mins} min ago`;
+        const h = Math.floor(mins / 60);
+        return h < 24 ? `${h} h ${mins % 60} min ago` : `${Math.floor(h / 24)} d ago`;
+    }
+    const num = (v, d = 2) => (v === null || v === undefined || v === '') ? '–'
+        : Number(v).toLocaleString('en-IN', { minimumFractionDigits: d, maximumFractionDigits: d });
+    const yn = v => `<span class="yn ${v === 'Y' || v === 'N' ? v : 'NA'}">${esc(v ?? 'N/A')}</span>`;
+
+    function symbolCell(r) {
+        let html = `<b>${esc(r.symbol)}</b>`;
+        for (const f of (r.funds || [])) html += `<span class="badge ${esc(f)}" title="Held in ${esc(f)}">${esc(f)}</span>`;
+        if (r.fno) html += `<span class="badge FNO" title="F&O stock">F&O</span>`;
+        // The category uses the Profit Manager flag; say so when the profit scan disagrees.
+        const computed = r.profit_flag === 'D' ? 'Y' : (r.profit_flag === 'G' || r.profit_flag === 'N' ? 'N' : null);
+        if (r.pm_profit && computed && r.pm_profit !== computed) {
+            html += `<span class="warn" title="Profit Manager says ${esc(r.pm_profit)} but the profit scan says ${computed === 'Y' ? 'Dual (at ATH)' : 'not Dual'}. The category uses Profit Manager; Apply Profit Flag on the ATH Scanner to update it.">⚠️</span>`;
+        }
+        return html;
+    }
+    function rsCell(r) {
+        if (r.current_rs === null || r.current_rs === undefined) return '<span class="muted">N/A</span>';
+        const star = r.rs_window && r.rs_window < 211 ? '<span class="muted">*</span>' : '';
+        const tip = `Measured over ${r.rs_window} sessions${r.rs_anchor_date ? `, anchored at ${r.rs_anchor_date} = 100` : ''}.`;
+        return `<span title="${esc(tip)}">${num(r.current_rs)} / ${num(r.ath_rs)}${star}</span>`;
+    }
+    function profitCell(r) {
+        // Two states, as on the EOD scanner: a stock whose profit could not be
+        // checked has not shown profit at an ATH, so it reads Not at ATH, with
+        // the reason in the tooltip.
+        if (r.profit_meets === 'Y') return `<span class="yn Y" title="Latest quarter and TTM both at an all-time high (Dual)">At ATH</span>`;
+        const tip = (r.profit_meets === 'N')
+            ? 'Latest quarter and TTM are not both at an all-time high'
+            : `Not evaluated: ${r.profit_reason || 'no usable profit history for this symbol'}. Shown as Not at ATH because the condition is unproven.`;
+        return `<span class="yn N" title="${esc(tip)}">Not at ATH</span>`;
+    }
+    function categoryCell(r) {
+        if (!r.category) return `<span class="cat NONE" title="${esc(r.remark || '')}">–</span>`;
+        const cls = r.category === 'FUND + PROP' ? 'BOTH' : (r.category === 'NO ENTRY' ? 'NONE' : r.category);
+        return `<span class="cat ${cls}" title="${esc(r.remark || '')}">${esc(r.category)}</span>`;
+    }
+    function pctCell(v) {
+        if (v === null || v === undefined) return '–';
+        return `<span class="${v >= 0 ? 'up' : 'down'}">${v >= 0 ? '+' : ''}${num(v)}%</span>`;
+    }
+    const CELL = {
+        symbol: symbolCell, ltp: r => num(r.ltp), day_high: r => num(r.day_high),
+        trigger_price: r => num(r.trigger_price), pct_vs_ath: r => pctCell(r.pct_vs_ath),
+        green_candle: r => yn(r.green_candle), close_gt_ath: r => yn(r.close_gt_ath),
+        ath_outperformance: r => yn(r.ath_outperformance), current_rs: rsCell,
+        profit_meets: profitCell, category: categoryCell,
+    };
+
+    // ---------------- rendering ----------------
+    function renderStatus(s) {
+        const run = s.run;
+        const session = run && run.session_date ? ` · session ${fmtDay(run.session_date)}` : '';
+        document.getElementById('subLine').textContent =
+            `Profit Manager universe · stocks whose high reached their previous all-time high${session}`;
+
+        const phase = { open: ['open', '● Market open'], after_close: ['after', 'Closing session'],
+                        closed: ['closed', 'Market closed'] }[s.market_phase];
+        let pills = `<span class="pill ${phase[0]}">${phase[1]}</span>`;
+        if (s.running) {
+            pills += `<span class="pill refreshing" title="${esc(s.running.message)}">↻ Refreshing since ${hhmm(s.running.started_at)}</span>`;
+        }
+        let line = '';
+        if (run) {
+            line = `Updated <b>${fmtStamp(run.finished_at)} IST</b> (${ago(run.finished_epoch)})`;
+            if (run.previous_session) line += ` · <b>previous session</b> (${fmtDay(run.session_date)})`;
+            if (run.quality === 'provisional') line += ' · <b>provisional</b>: the official close from the closing auction may differ';
+        } else {
+            line = 'No live scan yet.';
+        }
+        const nxt = s.next_run;
+        if (nxt) line += ` · next scheduled ${nxt.today ? '~' + hhmm(nxt.at) : fmtStamp(nxt.at)}`;
+        if (s.running && run) line += ` · showing these results until the new run finishes`;
+        document.getElementById('pills').innerHTML = pills + `<span class="status-line">${line}</span>`;
+
+        const p = s.problem;
+        const showing = run ? ` Showing the results from ${fmtStamp(run.finished_at)}.` : '';
+        let problem = '';
+        if (p && p.status === 'no_data') {
+            problem = `<p class="note">${p.holiday
+                ? `No prices for today at ${hhmm(p.at)}, so it looks like a market holiday. Checking again hourly.`
+                : `${esc(p.message)} (checked ${hhmm(p.at)}).`}${showing}</p>`;
+        } else if (p) {
+            problem = `<div class="problem">The ${hhmm(p.at)} run ${p.status === 'skipped' ? 'was skipped' : 'failed'}: ${esc(p.message)}${showing}</div>`;
+        }
+        document.getElementById('problem').innerHTML = problem;
+
+        const c = s.counts;
+        const kpi = (label, value, tip) => `<div class="kpi" title="${esc(tip || '')}"><div class="label">${label}</div><div class="value">${value}</div></div>`;
+        document.getElementById('kpis').innerHTML =
+            kpi('Stocks scanned', run ? (run.universe_size ?? '–') : '–') +
+            kpi('ATH hits', run ? c.hits : '–', 'High reached the previous all-time high') +
+            kpi('GO now · FUND', run ? c.go_fund : '–') +
+            kpi('GO now · PROP', run ? c.go_prop : '–') +
+            kpi('Held in our funds', run ? c.held : '–', 'ATH hits that WM, GM or PM hold');
+
+        document.getElementById('awaiting').innerHTML = run && run.awaiting_baseline
+            ? `<p class="note">${run.awaiting_baseline} Profit Manager stock${run.awaiting_baseline === 1 ? ' has' : 's have'} no ATH baseline yet and ${run.awaiting_baseline === 1 ? 'was' : 'were'} not checked. A newly added stock gets one within a minute or two; others are retried at 08:30.</p>`
+            : '';
+    }
+
+    function sortedRows(key, rows) {
+        const st = sortState[key];
+        if (!st) return rows;
+        const col = COLS.find(c => c[0] === st.col);
+        const val = r => r[st.col];
+        return [...rows].sort((a, b) => {
+            let x = val(a), y = val(b);
+            if (col[2] === 'n') { x = (x === null || x === undefined) ? -Infinity : Number(x); y = (y === null || y === undefined) ? -Infinity : Number(y); }
+            else { x = String(x ?? ''); y = String(y ?? ''); }
+            return (x < y ? -1 : x > y ? 1 : 0) * st.dir;
+        });
+    }
+
+    function renderSections(s) {
+        const box = document.getElementById('sections');
+        if (!s.run) {
+            box.innerHTML = `<div class="tbl-wrap"><div class="empty">${IS_PUBLIC
+                ? 'The first scan runs automatically during market hours.'
+                : 'Nothing yet. Click <b>Run scan now</b>, or it starts by itself during market hours.'}</div></div>`;
+            return;
+        }
+        box.innerHTML = SECTIONS.map(([key, title, desc]) => {
+            const rows = sortedRows(key, s.sections[key] || []);
+            const st = sortState[key];
+            const head = COLS.map(([col, label, kind]) => {
+                const cls = [kind === 'n' ? 'num' : '', st && st.col === col ? 'sorted' : ''].join(' ');
+                const dir = st && st.col === col ? (st.dir > 0 ? ' ▲' : ' ▼') : '';
+                return `<th class="${cls}" data-dir="${dir}" onclick="sortBy('${key}','${col}')">${label}</th>`;
+            }).join('');
+            const body = rows.length
+                ? rows.map(r => `<tr>${COLS.map(([col, , kind]) => `<td class="${kind === 'n' ? 'num' : ''}">${CELL[col](r)}</td>`).join('')}</tr>`).join('')
+                : `<tr><td colspan="${COLS.length}" class="empty">None in this run.</td></tr>`;
+            return `<div class="section"><h3>${title} <span class="muted" style="font-weight: 400;">(${rows.length})</span></h3>
+                    <p class="desc">${desc}</p>
+                    <div class="tbl-wrap"><table class="live"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div></div>`;
+        }).join('');
+    }
+
+    function sortBy(section, col) {
+        const st = sortState[section];
+        sortState[section] = { col, dir: st && st.col === col ? -st.dir : 1 };
+        renderSections(STATE);
+    }
+
+    function renderPrivate(s) {
+        if (IS_PUBLIC) return;
+        const o = s.owner;
+        document.getElementById('ownerSetting').innerHTML = o
+            ? `<b>Universe</b> <span class="muted">— the scheduled scan covers <b>${esc(o.username)}</b>'s Profit Manager (${o.size} stocks).</span>
+               ${o.user_id !== {{ current_user.id if current_user.is_authenticated else 'null' }}
+                    ? '<div class="row"><button class="edit-btn" onclick="regenerate(\'owner\')">Scan my Profit Manager instead</button></div>' : ''}`
+            : '<b>Universe</b> <span class="muted">— no Profit Manager list yet.</span>';
+
+        const sch = s.schedule || {};
+        document.getElementById('scheduleHealth').textContent =
+            `Last scheduled scan call: ${sch.last_scan_call ? fmtStamp(sch.last_scan_call) + ' IST' : 'none yet'} · ` +
+            `last morning call: ${sch.last_morning_call ? fmtStamp(sch.last_morning_call) + ' IST' : 'none yet'}.`;
+
+        const m = s.morning_last;
+        let mh = '<span class="muted">Not run yet.</span>';
+        if (m) {
+            const raised = (m.raised || []).map(r => `${esc(r.symbol)} ${num(r.from)} → ${num(r.to)}`).join(', ');
+            const skipped = (m.skipped || []).map(r => `${esc(r.symbol)} (${esc(r.reason)})`).join(', ');
+            mh = `<div>Last run <b>${fmtStamp(m.ran_at)} IST</b> (${esc(m.trigger)})${m.session ? ` for the ${fmtDay(m.session)} session` : ''}:
+                  ${m.seeded} baseline${m.seeded === 1 ? '' : 's'} created, ${(m.raised || []).length} raised.</div>`
+               + (raised ? `<div class="muted">Raised: ${raised}</div>` : '')
+               + (skipped ? `<div class="muted">Left alone: ${skipped}</div>` : '')
+               + (m.note ? `<div class="muted">${esc(m.note)}</div>` : '');
+        }
+        document.getElementById('morningSummary').innerHTML = mh;
+
+        document.getElementById('runsLog').innerHTML = (s.runs_log || []).map(r =>
+            `<tr><td>${fmtStamp(r.started_at)}</td><td>${esc(r.trigger || '')}</td><td>${esc(r.status)}</td>
+             <td>${r.hits ?? ''}</td><td class="muted">${esc(r.message || '')}</td></tr>`).join('')
+            || '<tr><td class="muted">No runs yet.</td></tr>';
+    }
+
+    function render(s) {
+        renderStatus(s);
+        const runId = s.run ? s.run.id : null;
+        if (runId !== shownRunId) {          // swap the tables only when a new run lands
+            shownRunId = runId;
+            renderSections(s);
+        }
+        renderPrivate(s);
+    }
+
+    // ---------------- polling ----------------
+    let pollTimer = null;
+    async function poll() {
+        try {
+            const res = await fetch(STATE_URL, { cache: 'no-store' });
+            if (res.ok) { STATE = await res.json(); render(STATE); }
+        } catch (e) { /* keep showing what we have */ }
+        schedulePoll();
+    }
+    function schedulePoll() {
+        clearTimeout(pollTimer);
+        pollTimer = setTimeout(poll, STATE && STATE.running ? 10000 : 60000);
+    }
+
+    // ---------------- actions (logged in) ----------------
+    async function runNow() {
+        const msg = document.getElementById('runMsg');
+        msg.textContent = 'Starting...';
+        const d = await (await fetch('{{ url_for("live.api_run") if not public else "" }}', { method: 'POST' })).json();
+        msg.textContent = d.success ? 'Started. These results stay up until it finishes.' : d.error;
+        poll();
+    }
+    async function runMorning() {
+        const msg = document.getElementById('morningMsg');
+        msg.textContent = 'Starting...';
+        const d = await (await fetch('{{ url_for("live.api_morning") if not public else "" }}', { method: 'POST' })).json();
+        msg.textContent = d.success ? 'Running in the background; the summary updates when it finishes.' : d.error;
+        setTimeout(poll, 15000);
+    }
+    async function regenerate(action) {
+        const warn = { 'share-token': 'Make a new link? The current one stops working for everyone who has it.',
+                       'cron-key': 'Make a new key? The GitHub schedule stops working until you update its secret.',
+                       'owner': 'Scan your own Profit Manager list on the schedule instead?' }[action];
+        if (!confirm(warn)) return;
+        const d = await (await fetch(`{{ url_for("live.api_settings", action="ACTION") if not public else "" }}`.replace('ACTION', action), { method: 'POST' })).json();
+        if (!d.success) { alert(d.error || 'Failed.'); return; }
+        if (d.path) document.getElementById('shareUrl').value = location.origin + d.path;
+        if (d.key) document.getElementById('cronKey').value = d.key;
+        poll();
+    }
+    function toggleKey() {
+        const f = document.getElementById('cronKey');
+        f.type = f.type === 'password' ? 'text' : 'password';
+    }
+    function copyField(id) {
+        const f = document.getElementById(id);
+        if (navigator.clipboard && window.isSecureContext) {
+            navigator.clipboard.writeText(f.value);
+            return;
+        }
+        // Plain-HTTP fallback: a password field can't be selected, so copy via a temp field.
+        const tmp = document.createElement('textarea');
+        tmp.value = f.value;
+        document.body.appendChild(tmp);
+        tmp.select();
+        document.execCommand('copy');
+        tmp.remove();
+    }
+
+    if (!IS_PUBLIC) {
+        document.getElementById('shareUrl').value = location.origin + {{ (share_path or '') | tojson }};
+    }
+    render(STATE);
+    schedulePoll();
+    setInterval(() => renderStatus(STATE), 30000);   // keep "x min ago" current between polls
+</script>
+{% endblock %}

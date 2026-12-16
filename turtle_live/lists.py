@@ -209,10 +209,13 @@ def get_fund_holdings(conn):
 
 
 def holdings_by_symbol(conn):
-    """{'DIVISLAB': ['WM', 'PM'], ...} — which funds hold each symbol."""
+    """{'DIVISLAB': ['WM', 'PM'], ...} — which funds hold each symbol, in WM, GM, PM order."""
+    order = {code: i for i, (code, _name) in enumerate(FUNDS)}
     out = {}
-    for r in conn.execute('SELECT fund, symbol FROM fund_holdings ORDER BY fund'):
+    for r in conn.execute('SELECT fund, symbol FROM fund_holdings'):
         out.setdefault(r['symbol'], []).append(r['fund'])
+    for funds in out.values():
+        funds.sort(key=lambda f: order.get(f, len(order)))
     return out
 
 

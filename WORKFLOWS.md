@@ -21,7 +21,7 @@ flowchart LR
     REVIEW -->|"Bulk Add to Tracker"| STOCKS[("stocks<br/>(today's daily tracker)")]
     PT -.joined by symbol.-> STOCKS
 
-    STOCKS --> TRIGGER["get_investment_category()<br/>+ GO/WAIT rule<br/>(duplicated in app.py & daily_tasks.py)"]
+    STOCKS --> TRIGGER["get_investment_category()<br/>+ GO/WAIT rule<br/>(trade_rules.py, one copy)"]
     TRIGGER --> DASH["/dashboard, /go-list"]
     TRIGGER --> ARCHIVE["Daily Archive<br/>daily_tasks.perform_archive_for_user<br/>(cron via run_pa.sh, or /manual-archive)"]
     ARCHIVE --> HIST[("historical_log")]
@@ -31,7 +31,9 @@ flowchart LR
         FA["/fundamental-analysis<br/>fundamental_analysis.py + ScoringEngine"]
     end
     FA --> SCOREHIST[("scoring_history")]
-    SCOREHIST --> TURTLE["Turtle Dashboard<br/>market_stats.py<br/>(populated by /run_market_scan)"]
+    PT --> LIVE["Live ATH Scanner /live/<br/>turtle_live (every 15 min)<br/>same detection as the EOD scan"]
+    ATT -.baselines, read only.-> LIVE
+    LIVE --> LIVEDB[("live_runs<br/>live_results")]
     SCOREHIST -.only if ath_tracker.db is<br/>separately seeded.-> SECTORDB[("ath_tracker.db<br/>sector_scores etc.")]
     SECTORDB --> SECTORS["/sectors pages<br/>(read-only via SectorAnalytics)"]
 ```
@@ -52,7 +54,7 @@ Within `tracker.db`, table creation is itself scattered across `init_base_tables
 
 The nav bar (`templates/base.html`) groups every workflow below into three menus plus auth:
 
-- **Research**: Turtle Dashboard, Sector Analytics, Fundamental Analysis, Deep Analytics (Sector), News Feed, Results Calendar
+- **Research**: ⚡ Live ATH Scanner (replaced the Turtle Dashboard), Sector Analytics, Fundamental Analysis, Deep Analytics (Sector), News Feed, Results Calendar
 - **Portfolio**: Portfolio, Watchlist, Profit Manager, Trade History, Performance, PMS Review
 - **Trading Tools**: GO List (Breakouts), ATH Scanner, Price Alerts
 
@@ -132,8 +134,8 @@ Both are backed by `scanner_status.py`'s `ScannerStatusManager`, which persists 
 
 The **checklist** (`fundamental_checklist` table: `analysis_status`, `fund_allocation`, `breakout_status`) is a separate manual tracking log surfaced as a tab on `/portfolio` — it doesn't trigger or read scoring itself.
 
-### 4.9 Turtle Dashboard
-`/dashboard/turtle` reads pre-computed market breadth (`market_stats_history`) and top-50 ranked stocks (`stock_analytics_snapshot`) via `MarketStats.get_dashboard_data()`. That data only exists after someone manually triggers `/run_market_scan`, which runs `MarketStats.calculate_daily_stats()`: iterates every distinct symbol in `stocks`, pulls 1y history, computes RS return/ATH proximity/200DMA breadth/trend state, joins in the latest `scoring_history` score, and upserts both tables — including a market "regime" label (BULLISH/BEARISH/NEUTRAL) from 200DMA breadth and ATH proximity thresholds. `/turtle-research` is a bare redirect to this same page (legacy alias).
+### 4.9 Turtle Dashboard (replaced)
+Replaced by the **Live ATH Scanner** (§8.4). `/dashboard/turtle` and the legacy `/turtle-research` alias both redirect to `/live/`; the template and the manual `/run_market_scan` route are gone. The dashboard used to read market breadth (`market_stats_history`) and a top-50 ranking (`stock_analytics_snapshot`) that only existed after someone ran `/run_market_scan` (`MarketStats.calculate_daily_stats()`). `market_stats.py` and those two tables are left in place but nothing writes or reads them any more.
 
 ### 4.10 Sector Analytics
 `/sectors`, `/sectors/<name>`, `/sectors/export/csv`, `/api/sector-scatter-data` all **read** `sector_scores`/`sector_risk_metrics`/`sector_company_contributions` from `ath_tracker.db` via `SectorAnalytics` (see §2). The **write/compute** side (`compute_sector_scores()` — market-cap and equal-weighted sector aggregation of `scoring_history`; `compute_risk_metrics()` — beta/alpha/volatility/Sharpe/VaR against sector NSE indices like `^CNXFIN`/`^NSEBANK`) is only ever called from the standalone `setup_sector_analytics.py` script, run manually and disconnected from the live app's request cycle. The `sector_alerts` table exists in the schema (`init_sector_db.py`) but has no read/write code path anywhere — unimplemented.
@@ -855,8 +857,11 @@ post-market run cannot distinguish a window error from a stale after-hours bar.
 A team-facing module inspired by a colleague's Streamlit app
 (`ath-screener-turtlewealth.streamlit.app`), built into this app rather than
 copied. Its code lives in `turtle_live/` (blueprint `live`, prefix `/live`,
-templates in `templates/live/`) and touches the rest of the app only through
-`tracker.db`, so it can later move to its own web app without a rewrite. The
+templates in `templates/live/`). It owns its routes, templates and tables, and
+from the rest of the app imports only `scanner_engine` (shared detection and
+analysis, baseline seeding) and `trade_rules`; everything else goes through
+`tracker.db`. Moving it to its own web app later means taking those two modules
+along, not a rewrite. The
 colleague's shared source zip was an older, partial version (three conditions,
 ATH on close, no profit check); only its design was reused: a morning job
 rebuilds stores from history, and a 15-minute job compares live prices to them.
@@ -874,8 +879,8 @@ Everything below was agreed with the user; record changes here.
   so the page **also refreshes itself** when opened during market hours with data
   older than 15 min. Setup steps are handed to the user at the end of the build.
 - A run **keeps the previous results on screen until it completes**, then swaps.
-  After 15:30 results are labelled provisional until the official (closing
-  auction) close is in.
+  Runs finishing after 15:30 are labelled provisional: Yahoo's price may not be
+  the official closing-auction close yet. The EOD scan stays the day's record.
 
 ### 8.2 Lists (Phase 1, done)
 - **Fund holdings:** one workbook, sheets WM / GM / PM (WealthMantra,
@@ -895,24 +900,100 @@ Everything below was agreed with the user; record changes here.
   predate the change count as hand-added.
 - All of it lives in `trade_rules.py`, the one copy of these rules.
 
-### 8.4 Live ATH Scanner (Phase 2)
-- Replaces the **Turtle Dashboard** page and menu entry (`/dashboard/turtle`,
-  market breadth) entirely. The separate Turtle Research page stays.
-- Universe: the Profit Manager list (which is the Nifty Total Market 750).
-- **Same rules as the EOD scanner, separate state.** Never writes ATH baselines,
-  `today_ath` or the EOD results tables; its own results table; skips a cycle
-  while an EOD scan or profit refresh holds `scanner_state`.
-- Layout: GO now FUND, GO now PROP (FUND + PROP shown in both), At ATH but not
-  triggered, No entry. Each row shows fund badges (WM/GM/PM) and an F&O badge.
-- Shows the time of the last run; logged-in users get a **Run Scan Now** button.
-- Prices from yfinance for now; a broker API (Upstox/Kite) may replace it later,
-  so keep the price fetch isolated.
-- **Baselines**, shared by both scanners:
-  - seeded in the background the moment a stock is added to Profit Manager;
-  - a morning job (08:30 IST) raises each `previous_ath` to yesterday's high when
-    yesterday went higher, skipping bad candles (volume under 1,000 shares, or a
-    high more than 2x the close). It never lowers a baseline, so manual
-    corrections survive. EOD Sync and Refresh Baselines keep working as before.
+### 8.4 Live ATH Scanner (Phase 2, done)
+Page `/live/` (Research → ⚡ Live ATH Scanner). It replaces the Turtle Dashboard
+entirely (§4.9). (`/turtle-research` was only ever a redirect to the Turtle
+Dashboard, not a separate page; it now redirects here too.)
+
+**What a run does** (`engine.execute_run`). The universe is the owner's Profit
+Manager list (the Nifty Total Market 750). The run calls the EOD scanner's own
+functions, so the two cannot drift:
+`scanner_engine.detect_ath_hits` (Phase 2, latest daily high ≥ `previous_ath`),
+`analyse_hits` (Phase 3: green candle, close > ATH, RS against `^CRSLDX` with no
+fallback), and `annotate_profit_flags(criterion='D')` (Phase 4). `run_full_scan`
+was refactored onto the same two functions with no change in behaviour; checked
+offline by running the old and new versions on identical fake prices, which gave
+identical results, progress messages, downloads, baselines and saved rows. The
+live run writes only `live_runs` and `live_results`. It never writes baselines,
+`today_ath`, the EOD result tables, `scanner_state` or `scan_runs`.
+
+**Only today's candles are judged.** Before the first trade, on a holiday or at
+the weekend, Yahoo's latest bar is an earlier session's. Its high may already be
+the baseline, because EOD Sync or the morning job raised it from that same bar,
+so it would show as a hit that never triggered. A run that finds no bar dated
+today (IST) is stored as `no_data` and publishes nothing; the previous results
+stay up, marked "previous session". Individual hits whose bar is older than
+today (not traded yet, suspended, lagging) are dropped the same way.
+
+**Run lifecycle.** `try_start()` claims a run inside `BEGIN IMMEDIATE`, so two
+never overlap. Statuses: `running` → `done` | `failed` | `no_data`, plus
+`skipped` when an EOD scan or profit refresh holds `scanner_state` (any user,
+heartbeat within 30 min). A `running` row silent for 10 minutes (the worker
+restarted) is retired as `failed` by the next claim. `_publish()` writes every
+row and flips the run to `done` in one transaction. Readers show only the latest
+`done` run. Result rows are kept for the last 2 done runs, and the run log for
+14 days.
+
+**What starts a run:**
+| Trigger | Window | Skipped when |
+|---|---|---|
+| `schedule` (`POST /live/cron/scan`, scheduler key in `X-Live-Key` or `?key=`) | weekdays 09:15–16:30 IST (15-min grace for late GitHub calls) | a run finished < 10 min ago |
+| `view` (opening or polling either page) | weekdays 09:15–16:15 IST | results < 15 min old; a failed / `no_data` attempt < 5 min ago |
+| `manual` (Run Scan Now, logged in) | any time | never, except while another run or an EOD scan / profit refresh is running |
+
+For the first two, a `no_data` run after 10:00 means a probable market holiday:
+they back off for an hour (not for the day, in case Yahoo was only late). The
+cron route answers `202` at once (the run is in a thread) and records the call
+time (`last_cron_scan` / `last_cron_morning`), shown in the settings panel.
+`?force=1` on the cron URL skips the window and freshness checks.
+
+**Classification at read time** (`engine._classify`). Category comes from the
+owner's **current** Profit Manager values, so a change there shows up without a
+rescan. GO uses `trade_rules.final_trigger` with the scan's own Close > ATH as
+the rounding leg (the trigger price is the rounding level, as for scan-added
+dashboard rows). Sections: GO now FUND, GO now PROP (`FUND + PROP` in both), At
+ATH not triggered (tradeable category, no GO), No entry. Each row carries fund
+badges (WM, GM, PM order) and an F&O badge, plus ⚠️ when the Profit Manager flag
+disagrees with the profit scan.
+
+**Owner.** The scheduled scan covers one user's Profit Manager
+(`live_settings.owner_user_id`). The first logged-in user to open `/live/`
+claims it; before that it falls back to the largest list. Another user takes it
+over with the button in "Sharing & schedule".
+
+**Public page.** `/live/s/<token>`: same page, no login, no controls, no app
+menu, private fields stripped from the JSON. "New link" rotates the token and
+the old link 404s. The scheduler key rotates the same way.
+
+**Labels.** Runs finishing before 15:30 are `intraday`, after it `provisional`.
+
+**Baselines** (`baselines.py`), shared by both scanners:
+- **On add:** every route that adds Profit Manager stocks (both add forms, the
+  Excel uploads, the profit/result-date upload confirms) calls
+  `seed_missing_baselines_async()`. It seeds symbols with **no** baseline row in
+  a background thread via `sync_new_stocks_to_ath_tracker`, one pass at a time,
+  re-checking up to 3 times for stocks added meanwhile. Rows stuck at 0 (a failed
+  earlier seed) are left to the EOD scan and the morning job, so a renamed
+  ticker isn't re-downloaded on every add.
+- **Morning job** (08:30 IST via `POST /live/cron/morning`, or "Run it now"):
+  1. seeds missing and zero baselines (the EOD scan's step 1);
+  2. raises each baseline to the **last completed session's** high (the last
+     bar dated before today, so an evening run never touches today's session).
+     It is raise-only (`WHERE previous_ath < ?`), and it skips:
+     - everything, if EOD Sync ran after that session's 15:30 close (EOD Sync
+       promotes only the hits the user selects, and an unselected hit is a
+       decision);
+     - a baseline edited by hand after that close (`manual_edit_at`);
+     - a stock that didn't trade in that session;
+     - a broken candle (volume under 1,000, or a high above 2x the close).
+
+  It stands aside entirely while an EOD scan or profit refresh runs. Its
+  summary (`live_settings.morning_last`) is shown in the settings panel.
+
+**Still to do at the end of the build:** the GitHub Actions workflow file and
+setup steps (scheduler key as a repository secret; cron in UTC: `45 3`,
+`*/15 4-9` and `0,15,30,45 10` on weekdays for 09:15–16:15 IST, `0 3 * * 1-5`
+for 08:30).
 
 ### 8.5 Exit Radar (Phase 3)
 - Fund holdings only, one table per fund (WM, GM, PM). Each check scores **1 when

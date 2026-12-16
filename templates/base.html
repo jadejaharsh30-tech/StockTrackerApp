@@ -1376,7 +1376,7 @@
                     <li class="dropdown">
                         <button class="dropbtn">Research ▾</button>
                         <div class="dropdown-content">
-                            <a href="{{ url_for('turtle_dashboard') }}">🐢 Turtle Dashboard</a>
+                            <a href="{{ url_for('live.scanner') }}">⚡ Live ATH Scanner</a>
                             <a href="{{ url_for('sectors') }}">📊 Sector Analytics</a>
                             <a href="{{ url_for('fundamental_analysis') }}">🧬 Fundamental Analysis</a>
                             <a href="{{ url_for('analytics') }}">📊 Deep Analytics (Sector)</a>
@@ -1887,12 +1887,12 @@
             function setDarkMode(isDark) {
                 if (isDark) {
                     document.documentElement.setAttribute('data-theme', 'dark');
-                    darkToggleIcon.textContent = '☀️'; // Sun icon
+                    if (darkToggleIcon) darkToggleIcon.textContent = '☀️'; // Sun icon
                     localStorage.setItem('theme', 'dark');
                     console.log('Dark mode enabled');
                 } else {
                     document.documentElement.setAttribute('data-theme', 'light');
-                    darkToggleIcon.textContent = '🌙'; // Moon icon
+                    if (darkToggleIcon) darkToggleIcon.textContent = '🌙'; // Moon icon
                     localStorage.setItem('theme', 'light');
                     console.log('Light mode enabled');
                 }

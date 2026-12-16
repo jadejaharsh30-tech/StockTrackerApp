@@ -1,6 +1,8 @@
 {% extends "base.html" %}
 {% block title %}Fund & F&O Lists{% endblock %}
 {% block content %}
+{% include 'live/_theme.html' %}
+<div class="live-page">
 <style>
     .lists-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); gap: 18px; }
     .list-card { background: var(--card-bg); border: 1px solid var(--border-color);
@@ -22,8 +24,7 @@
     .sym.etf { border-style: dashed; }
     .sym.cash { opacity: 0.55; text-decoration: line-through; }
     .legend { font-size: 0.78rem; color: var(--text-muted); margin-top: 8px; }
-    .fund-WM { color: #991b1b; } .fund-GM { color: #166534; } .fund-PM { color: #1e293b; }
-    [data-theme="dark"] .fund-PM { color: #e2e8f0; }
+    .fund-WM { color: var(--fund-wm); } .fund-GM { color: var(--fund-gm); } .fund-PM { color: var(--fund-pm); }
     .diff-list { max-height: 120px; overflow-y: auto; font-family: monospace; font-size: 0.8rem; }
     details summary { cursor: pointer; color: var(--primary-color); font-size: 0.85rem; }
 </style>
@@ -221,4 +222,5 @@
         if (id === 'fundsPreview') pendingFunds = null; else pendingFno = null;
     }
 </script>
+</div>
 {% endblock %}

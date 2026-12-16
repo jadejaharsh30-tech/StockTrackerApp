@@ -19,7 +19,6 @@ from fundamental_analysis import get_stock_fundamentals # Import fundamental ana
 from analytics_engine import get_portfolio_allocation, calculate_portfolio_metrics, get_turtle_metrics, calculate_sector_scores, calculate_risk_metrics # Import analytics helper
 from alerts_manager import get_user_alerts, create_alert, delete_alert, check_alerts # Import alerts helper
 from scoring_engine import ScoringEngine # Import new scoring engine
-from market_stats import MarketStats # Checklist 3 Backend
 from data_manager import DataManager
 import logging
 
@@ -856,6 +855,7 @@ def add_stock():
                   result_date or 'Not Announced'))
 
         conn.commit()
+        seed_missing_baselines_async()  # new Profit Manager stocks get ATH baselines in the background
 
         # --- ADD TO DAILY STOCKS TRACKER ---
         stop_loss = request.form.get('stop_loss')
@@ -914,6 +914,7 @@ def add_stock_ajax():
                 VALUES (?, ?, ?, ?, ?)
             ''', (current_user.id, symbol, ath_profit, idx_type, result_date))
         conn.commit()
+        seed_missing_baselines_async()  # new Profit Manager stocks get ATH baselines in the background
         stop_loss = data.get('stop_loss')
         stock_data = (current_user.id, symbol, float(data['rounding']), float(stop_loss) if stop_loss else None,
                       ath_outperformance, data['is_green_candle'], data['is_close_above_ath'])
@@ -1800,6 +1801,7 @@ def upload_profits():
                     ath_profit=excluded.ath_profit, idx_type=excluded.idx_type, result_date=excluded.result_date
                     ''', (current_user.id, row['SYMBOL'], row['ATH_PROFIT'], row['INDEX_TYPE'], result_date))
             conn.commit()
+            seed_missing_baselines_async()  # new Profit Manager stocks get ATH baselines in the background
             conn.close()
             flash('Successfully uploaded and updated profit tracker.', 'success')
         except Exception as e: flash(f'Error processing Excel file: {e}', 'danger')
@@ -2404,6 +2406,7 @@ def confirm_ath_profit_upload():
                     (current_user.id, 'ath_profit'))
         
         conn.commit()
+        seed_missing_baselines_async()  # new Profit Manager stocks get ATH baselines in the background
         flash(f'Successfully updated {updated_count} existing entries and created {created_count} new entries.', 'success')
         
     except Exception as e:
@@ -2416,20 +2419,8 @@ def confirm_ath_profit_upload():
 @app.route('/dashboard/turtle')
 @login_required
 def turtle_dashboard():
-    """Renders the Checklist 3 Turtle Research Terminal."""
-    kpi, sparklines, qualifiers = MarketStats.get_dashboard_data()
-    return render_template('turtle_dashboard.html', active_page='dashboard', kpi=kpi or {}, sparklines=sparklines, qualifiers=qualifiers)
-
-@app.route('/run_market_scan', methods=['POST'])
-@login_required
-def run_market_scan():
-    """Manually triggers the daily market stats calculation."""
-    try:
-        MarketStats.calculate_daily_stats()
-        flash('Daily Market Scan completed successfully.', 'success')
-    except Exception as e:
-        flash(f'Scan failed: {str(e)}', 'danger')
-    return redirect(url_for('turtle_dashboard'))
+    """The Turtle Dashboard was replaced by the Live ATH Scanner; old links land there."""
+    return redirect(url_for('live.scanner'))
 
 @app.route('/news')
 @login_required
@@ -2798,6 +2789,7 @@ def confirm_result_date_upload():
                     (current_user.id, 'result_date'))
         
         conn.commit()
+        seed_missing_baselines_async()  # new Profit Manager stocks get ATH baselines in the background
         flash(f'Successfully updated {updated_count} existing entries and created {created_count} new entries.', 'success')
         
     except Exception as e:
@@ -3159,9 +3151,9 @@ def update_ath_record():
         conn = get_db()
         conn.execute('''
             UPDATE ath_tracking_table 
-            SET previous_ath = ?, ath_date = ?, last_updated = ? 
+            SET previous_ath = ?, ath_date = ?, last_updated = ?, manual_edit_at = ? 
             WHERE symbol = ?
-        ''', (price, date, time.time(), symbol))
+        ''', (price, date, time.time(), time.time(), symbol))
         conn.commit()
         conn.close()
         
@@ -3192,9 +3184,9 @@ def bulk_update_ath():
             if symbol and price is not None and date:
                 conn.execute('''
                     UPDATE ath_tracking_table 
-                    SET previous_ath = ?, ath_date = ?, last_updated = ? 
+                    SET previous_ath = ?, ath_date = ?, last_updated = ?, manual_edit_at = ? 
                     WHERE symbol = ?
-                ''', (price, date, time.time(), symbol))
+                ''', (price, date, time.time(), time.time(), symbol))
         
         conn.commit()
         conn.close()
@@ -3390,6 +3382,9 @@ def eod_promote():
             return jsonify({'status': 'warning', 'message': 'No symbols provided for promotion.'})
 
         promoted = promote_ath_eod(symbols)
+        # Tells the morning job the user has decided this session's baselines,
+        # so it won't promote the hits they chose not to.
+        record_eod_sync()
         return jsonify({'status': 'success', 'message': f'EOD Sync complete. {promoted} stocks promoted.'})
     except Exception as e:
         return jsonify({'status': 'error', 'message': f'EOD Sync failed: {str(e)}'})
@@ -3802,8 +3797,8 @@ def bulk_add_portfolio():
 @app.route('/turtle-research')
 @login_required
 def turtle_research():
-    """Redirects legacy route to new Turtle Terminal."""
-    return redirect(url_for('turtle_dashboard'))
+    """Legacy route; the Turtle pages were replaced by the Live ATH Scanner."""
+    return redirect(url_for('live.scanner'))
 
 
 # --- SCHEMA UPGRADES + TURTLE LIVE MODULE ---
@@ -3812,6 +3807,7 @@ def turtle_research():
 upgrade_schema()
 from turtle_live import bp as turtle_live_bp, ensure_tables as turtle_live_ensure_tables
 from turtle_live.lists import fno_list_active
+from turtle_live.baselines import record_eod_sync, seed_missing_baselines_async
 turtle_live_ensure_tables()
 app.register_blueprint(turtle_live_bp)
 

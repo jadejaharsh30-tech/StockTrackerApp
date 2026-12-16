@@ -42,6 +42,38 @@ CREATE TABLE IF NOT EXISTS list_uploads (
     filename    TEXT,
     item_count  INTEGER
 );
+
+-- Small key/value store: share token, scheduler key, scan owner, job logs.
+CREATE TABLE IF NOT EXISTS live_settings (
+    key   TEXT PRIMARY KEY,
+    value TEXT
+);
+
+-- One row per Live scan attempt. Times are IST 'YYYY-MM-DD HH:MM:SS'.
+-- Only a 'done' run is ever shown, so a run in progress never replaces the
+-- previous results until it has committed all of its own.
+CREATE TABLE IF NOT EXISTS live_runs (
+    id                INTEGER PRIMARY KEY AUTOINCREMENT,
+    trigger           TEXT,           -- 'schedule' | 'view' | 'manual'
+    status            TEXT NOT NULL,  -- 'running' | 'done' | 'failed' | 'skipped' | 'no_data'
+    started_at        TEXT NOT NULL,
+    finished_at       TEXT,
+    heartbeat         REAL,           -- epoch seconds of the last progress update
+    message           TEXT,
+    session_date      TEXT,           -- trading day the prices belong to
+    universe_size     INTEGER,
+    hits              INTEGER,
+    awaiting_baseline INTEGER         -- universe symbols with no ATH baseline yet
+);
+
+-- Hits of a run. The row is the full scan result as JSON, so adding a field
+-- to the scan never needs a migration here.
+CREATE TABLE IF NOT EXISTS live_results (
+    run_id INTEGER NOT NULL,
+    symbol TEXT NOT NULL,
+    data   TEXT NOT NULL,
+    PRIMARY KEY (run_id, symbol)
+);
 """
 
 # The uploaded F&O list is the single source of truth for profit_tracker's
@@ -73,17 +105,27 @@ END;
 """
 
 
+def _table_exists(conn, name):
+    return conn.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (name,)).fetchone() is not None
+
+
 def ensure_tables(conn=None):
-    """Create this module's tables, and the F&O triggers once profit_tracker exists."""
+    """Create this module's tables, plus the bits it adds to shared tables."""
     own = conn is None
     conn = conn or get_db()
     try:
         conn.executescript(SCHEMA)
-        has_tracker = conn.execute(
-            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='profit_tracker'"
-        ).fetchone()
-        if has_tracker:
+        if _table_exists(conn, 'profit_tracker'):
             conn.executescript(TRIGGERS)
+        if _table_exists(conn, 'ath_tracking_table'):
+            # When a baseline was last corrected by hand (Manage Database). Kept
+            # apart from last_updated, which the EOD scan also stamps, so the
+            # morning job can tell a manual correction from a scan and never
+            # undo one. Epoch seconds, NULL if never edited.
+            cols = {r[1] for r in conn.execute('PRAGMA table_info(ath_tracking_table)')}
+            if 'manual_edit_at' not in cols:
+                conn.execute('ALTER TABLE ath_tracking_table ADD COLUMN manual_edit_at REAL')
         conn.commit()
     finally:
         if own:

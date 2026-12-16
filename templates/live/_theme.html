@@ -1,0 +1,35 @@
+{#
+  Palette for the Turtle Live pages. base.html never defines --card-bg,
+  --border-color, --text-color, --text-muted or --hover-bg (older pages use them
+  and silently get nothing), so this module defines them for itself, scoped to
+  .live-page so no other page changes. --white-color is the card colour in both
+  themes (base.html makes it dark in dark mode).
+#}
+<style>
+    .live-page {
+        --card-bg: var(--white-color);
+        --border-color: hsl(214, 25%, 87%);
+        --text-color: hsl(222, 35%, 18%);
+        --text-muted: hsl(215, 14%, 46%);
+        --hover-bg: hsl(214, 40%, 96%);
+        --stripe-bg: hsl(210, 33%, 97%);
+        --fund-wm: #991b1b;
+        --fund-gm: #166534;
+        --fund-pm: #1e293b;
+        color: var(--text-color);
+    }
+    [data-theme="dark"] .live-page {
+        --border-color: hsl(217, 20%, 27%);
+        --text-color: hsl(215, 25%, 90%);
+        --text-muted: hsl(215, 15%, 66%);
+        --hover-bg: hsl(220, 25%, 19%);
+        --stripe-bg: hsl(220, 20%, 15%);
+        --fund-wm: #fca5a5;
+        --fund-gm: #86efac;
+        --fund-pm: #e2e8f0;
+    }
+    /* base.html stripes and hovers rows with fixed light colours, which turn
+       dark mode's light text unreadable. Themed here for these pages only. */
+    .live-page tbody tr:nth-child(even) { background: var(--stripe-bg); }
+    .live-page tbody tr:hover { background: var(--hover-bg); }
+</style>
