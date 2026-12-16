@@ -37,6 +37,10 @@
 
             --bg-color: hsl(210, 30%, 96%);
             /* Very subtle cool grey */
+
+            /* Table rows: zebra stripe and hover, themed so dark mode stays readable */
+            --row-stripe-bg: #f4f7fa;
+            --row-hover-bg: #e9f0fa;
             --font-family: 'Inter', system-ui, -apple-system, sans-serif;
             --border-radius: 16px;
             /* modern rounded corners */
@@ -70,6 +74,8 @@
             --glass-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.3);
 
             --bg-color: hsl(222, 47%, 11%);
+            --row-stripe-bg: hsl(220, 20%, 15%);
+            --row-hover-bg: hsl(220, 25%, 19%);
             /* Deep space blue */
         }
 
@@ -421,7 +427,7 @@
         }
 
         tr:hover {
-            background-color: #f0f4fa;
+            background-color: var(--row-hover-bg);
         }
 
         .trigger-go {
@@ -1063,11 +1069,11 @@
 
         /* Table Zebra Striping */
         tbody tr:nth-child(even) {
-            background: #f4f7fa;
+            background: var(--row-stripe-bg);
         }
 
         tbody tr:hover {
-            background: #e9f0fa;
+            background: var(--row-hover-bg);
         }
 
         /* Badges */

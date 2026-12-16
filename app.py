@@ -57,16 +57,18 @@ def score_color(score):
 
 def text_color(score):
     """Returns a CSS color based on score for text (darker colors for readability). Used in Analytics templates."""
+    # Theme variables defined on the Analytics page (lighter in dark mode), with
+    # the original light-mode colours as fallbacks anywhere they aren't defined.
     try:
         score = float(score or 0)
     except (TypeError, ValueError):
-        return '#666666'
+        return 'var(--an-muted, #666666)'
     if score >= 70:
-        return '#2E7D32'  # Dark Green
+        return 'var(--an-green, #2E7D32)'  # Dark Green
     elif score >= 40:
-        return '#EF6C00'  # Dark Amber
+        return 'var(--an-amber, #EF6C00)'  # Dark Amber
     else:
-        return '#C62828'  # Dark Red
+        return 'var(--an-red, #C62828)'  # Dark Red
 
 @app.context_processor
 def inject_template_helpers():
