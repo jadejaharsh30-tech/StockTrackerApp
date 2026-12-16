@@ -13,7 +13,10 @@ Supertrend value (rounded to 3 dp) and direction (-1 up, 1 down). Captured
 through the TradingView connector on 16 Dec 2026: LENSKART on its whole
 history, SKYGOLD with the script limited to the same last 250 bars.
 
-Run after touching turtle_live/indicators.py:   python test_radar_matches_tradingview.py
+Also checks that the stored Muhurat-session candle (turtle_live/special_sessions.json),
+added to Yahoo-style bars, gives TradingView's values.
+
+Run after touching turtle_live/indicators.py or radar.py:   python test_radar_matches_tradingview.py
 """
 import sys
 
@@ -62,7 +65,37 @@ def check(name, d):
     return not bad
 
 
+def check_muhurat_fill():
+    """
+    Yahoo has no candle for the 8 Nov 2026 Diwali Muhurat session. Rebuild
+    LENSKART the way Yahoo serves it (that candle missing), let the radar put
+    it back from turtle_live/special_sessions.json, and it must land on
+    TradingView's own values: swing low 701.50 under the turned rule, and
+    Supertrend 655.38. Without the fill it reads 648.15 and 653.92.
+    """
+    import pandas as pd
+    from turtle_live.indicators import turned_swing_low
+    from turtle_live.radar import add_special_sessions, load_special_sessions
+
+    d = CASES['LENSKART']
+    idx = pd.to_datetime(d['t'], unit='s').normalize()
+    frame = pd.DataFrame({'Open': d['c'], 'High': d['h'], 'Low': d['l'], 'Close': d['c'],
+                          'Volume': [0.0] * len(d['c'])}, index=idx)
+    yahoo_like = frame[frame.index != pd.Timestamp('2026-11-08')]
+    filled, missing = add_special_sessions('LENSKART', yahoo_like, load_special_sessions())
+    h, l, c = list(filled['High']), list(filled['Low']), list(filled['Close'])
+    st, _ = supertrend(h, l, c, 4.0, 15)
+    low, _turn = turned_swing_low(zigzag(h, l, 5.0, 9))
+    _, missing_other = add_special_sessions('NOTSTORED', yahoo_like, load_special_sessions())
+    ok = (len(filled) == len(frame) and not missing and low['price'] == 701.5
+          and round(st[-1], 2) == 655.38 and missing_other and missing_other[0]['date'] == '2026-11-08')
+    print(f"Muhurat fill (LENSKART): swing low {low['price']}, Supertrend {round(st[-1], 2)}, "
+          f"bars {len(filled)}/{len(frame)}; unstored symbol flagged: {bool(missing_other)}")
+    return ok
+
+
 if __name__ == '__main__':
     ok = all([check(name, d) for name, d in CASES.items()])
+    ok = check_muhurat_fill() and ok
     print('Matches TradingView bar for bar.' if ok else 'DIFFERS FROM TRADINGVIEW.')
     sys.exit(0 if ok else 1)

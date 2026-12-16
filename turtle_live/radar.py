@@ -33,10 +33,11 @@ during the day still uses the previous session; today's bar only counts from
 """
 import json
 import logging
+import os
 import sqlite3
 import threading
 import time
-from datetime import datetime, timedelta, time as dtime
+from datetime import date, datetime, timedelta, time as dtime
 
 import pandas as pd
 import yfinance as yf
@@ -54,6 +55,8 @@ logger = logging.getLogger(__name__)
 ST_FACTOR, ST_PERIOD = 4.0, 15          # Supertrend (ATR length 15, factor 4)
 ZZ_DEVIATION, ZZ_DEPTH = 5.0, 9         # ZigZag: 5% deviation, pivot legs 9
 HISTORY = '2y'                          # ~495 bars; results settle after ~150
+SPECIAL_SESSIONS_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'special_sessions.json')
+SPECIAL_WARN_DAYS = 90                  # a missing special candle is flagged while this recent
 SETTLED_AFTER = dtime(16, 0)            # today's bar counts from here
 REFRESH_AT = dtime(8, 0)                # the daily refresh point (every day)
 RUN_STALE_SECONDS = 10 * 60
@@ -241,6 +244,10 @@ def execute_run(run_id):
 
         _beat(run_id, f'Downloading prices for {len(symbols)} holdings...')
         frames = download_history(symbols, settled_cutoff(now))
+        sessions = load_special_sessions()
+        missing_special = {}
+        for sym, frame in list(frames.items()):
+            frames[sym], missing_special[sym] = add_special_sessions(sym, frame, sessions)
         if not frames:
             _fail(run_id, 'No prices came back from Yahoo Finance (network or Yahoo problem).')
             return
@@ -258,7 +265,8 @@ def execute_run(run_id):
         _beat(run_id, 'Checking profit history...')
         profit = profit_info([s for s in symbols if kinds[s] == 'stock'])
 
-        rows = [compute_symbol(s, kinds[s], frames.get(s), nifty, profit.get(s)) for s in symbols]
+        rows = [compute_symbol(s, kinds[s], frames.get(s), nifty, profit.get(s),
+                               missing_special.get(s)) for s in symbols]
         missing = [r['symbol'] for r in rows if r.get('error')]
         if missing:
             notes.append(f"no prices for {', '.join(missing)}")
@@ -317,9 +325,58 @@ def profit_info(symbols):
     return out
 
 
-def compute_symbol(symbol, kind, frame, nifty, profit):
+def load_special_sessions(path=None):
+    """{'YYYY-MM-DD': {'name', 'candles': {symbol: [o, h, l, c, v]}}} from special_sessions.json."""
+    try:
+        with open(path or SPECIAL_SESSIONS_FILE) as f:
+            return json.load(f).get('sessions', {})
+    except (OSError, ValueError) as e:
+        logger.error('Radar: could not read the special-session candles: %s', e)
+        return {}
+
+
+def add_special_sessions(symbol, frame, sessions):
+    """
+    Insert stored candles for special sessions (Diwali Muhurat trading) that
+    Yahoo's history leaves out, so the indicators see the same bars as
+    TradingView. A day Yahoo already has is left alone.
+
+    Returns (frame, missing): `missing` lists recent special days inside the
+    frame's range with no stored candle for this symbol, which the page flags.
+    """
+    missing = []
+    if frame is None or frame.empty or not sessions:
+        return frame, missing
+    first, last = frame.index[0].date(), frame.index[-1].date()
+    for day_str, session in sorted(sessions.items()):
+        try:
+            day = date.fromisoformat(day_str)
+        except ValueError:
+            continue
+        if not first <= day <= last:
+            continue
+        stamp = pd.Timestamp(day)
+        if frame.index.tz is not None:
+            stamp = stamp.tz_localize(frame.index.tz)
+        if stamp in frame.index:
+            continue
+        candle = (session.get('candles') or {}).get(symbol)
+        if not candle:
+            if (last - day).days <= SPECIAL_WARN_DAYS:
+                missing.append({'date': day_str, 'name': session.get('name', 'special session')})
+            continue
+        o, h, l, c, v = candle
+        frame = frame.copy()
+        frame.loc[stamp, ['Open', 'High', 'Low', 'Close', 'Volume']] = [o, h, l, c, v]
+        frame = frame.sort_index()
+    return frame, missing
+
+
+def compute_symbol(symbol, kind, frame, nifty, profit, special_missing=None):
     """One holding's readings from its daily bars. Pure: no I/O."""
     row = {'symbol': symbol, 'kind': kind}
+    if special_missing:
+        row['special_missing'] = special_missing
     if kind == 'stock':
         row['profit'] = profit or {'qtr_ath': 'N/A', 'latest': None, 'peak': None, 'quarters': 0}
     if frame is None or len(frame) < 2:

@@ -1074,7 +1074,21 @@ and rates against the 33.51 of 6 Nov instead. Proven on LENSKART: dropping the
 swing low instead of 701.50, because without that candle the 762.75 → 701.5 →
 752.75 swings don't form). So the missing Muhurat candle is the source of the
 Supertrend-level gaps too. Its effect fades as the ATR average decays and new
-swings form, so it matters for a few weeks to a couple of months after Diwali. Fetching values from TradingView instead isn't possible from
+swings form, so it matters for a few weeks to a couple of months after Diwali.
+
+**Fixed by storing the special-session candles** (user's choice, 16 Dec):
+`turtle_live/special_sessions.json` holds TradingView's daily candle for each
+special session, for every fund holding (8 Nov 2026: all 37). Each refresh
+inserts them into Yahoo's bars where Yahoo has no candle for that day
+(`radar.add_special_sessions`). A day Yahoo does have is left alone. A holding
+with no stored candle for a special session in the last 90 days gets a ⚠️ next
+to its name. With the 2026 candles in, TradingView's own values for all 37
+holdings (captured the same day under the turned-swing rule) match the radar's
+directions and swing lows; `test_radar_matches_tradingview.py` proves the fill
+on LENSKART (701.50 and 655.38 with it, 648.15 and 653.92 without).
+**Each year after Diwali, add that year's block for every fund holding** (Claude
+can fetch them through the TradingView connector), and add a candle when a new
+holding is bought within 90 days of a Muhurat session. Fetching values from TradingView instead isn't possible from
 the app: there is no public API, PythonAnywhere's free plan only reaches
 whitelisted hosts, and the unofficial scrapers break TradingView's terms.
 

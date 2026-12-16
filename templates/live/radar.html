@@ -202,6 +202,9 @@
         let html = `<b>${esc(r.symbol)}</b>`;
         if (r.kind === 'etf') html += '<span class="badge">ETF</span>';
         if (r.error) html += `<span class="warn" title="${esc(r.error)}">⚠️</span>`;
+        for (const m of (r.special_missing || [])) {
+            html += `<span class="warn" title="${esc(`Yahoo has no candle for the ${m.name} of ${fmtDay(m.date)} and none is stored for this stock yet (turtle_live/special_sessions.json), so its Supertrend and swing low may differ slightly from TradingView.`)}">⚠️</span>`;
+        }
         return html;
     }
 
