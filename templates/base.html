@@ -1404,6 +1404,7 @@
                         <div class="dropdown-content">
                             <a href="{{ url_for('go_list') }}">🚀 GO List (Breakouts)</a>
                             <a href="{{ url_for('ath_scanner') }}">⚡ ATH Scanner</a>
+                            <a href="{{ url_for('live.lists_page') }}">📋 Fund &amp; F&amp;O Lists</a>
                             <a href="{{ url_for('alerts') }}">🔔 Price Alerts</a>
                         </div>
                     </li>
@@ -1427,6 +1428,13 @@
         {% endif %}
 
         <main>
+            {% if fno_reminder and not embed_mode %}
+            <div style="margin-bottom: 1em; padding: 10px 14px; border-radius: var(--border-radius);
+                        background: #fef3c7; color: #92400e; border: 1px solid #fcd34d; font-size: 0.92em;">
+                ⏰ {{ fno_reminder }}
+                <a href="{{ url_for('live.lists_page') }}" style="color: #92400e; font-weight: 700;">Upload the F&amp;O list →</a>
+            </div>
+            {% endif %}
             {% with messages = get_flashed_messages(with_categories=true) %}
             {% if messages %}
             <ul class="flash-messages">
@@ -1862,8 +1870,10 @@
                     );
                     if (result.error) { resultsDiv.innerHTML = `<span style="color:var(--danger-color)">${result.error}</span>`; }
                     else {
-                        const sharesStyle = category === 'PROP' ? 'font-weight: 700; color: var(--primary-color);' : '';
-                        const allocStyle = category === 'FUND' ? 'font-weight: 700; color: var(--primary-color);' : '';
+                        // FUND + PROP highlights both figures.
+                        const legs = (category || '').split(' + ');
+                        const sharesStyle = legs.includes('PROP') ? 'font-weight: 700; color: var(--primary-color);' : '';
+                        const allocStyle = legs.includes('FUND') ? 'font-weight: 700; color: var(--primary-color);' : '';
                         resultsDiv.innerHTML = `Shares: <b style="${sharesStyle}">${result.shares}</b> | Amount: <b>₹${result.amount}</b> | Allocation: <b style="${allocStyle}">${result.allocation}%</b>`;
                     }
                 });

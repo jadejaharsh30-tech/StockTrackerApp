@@ -1,0 +1,402 @@
+"""
+Fund holdings and the F&O list: the two uploaded lists the Live Scanner and
+Exit Radar read.
+
+Fund holdings: one workbook, one sheet per fund (WM, GM, PM), symbols in
+column A. Each upload replaces the previous holdings wholesale.
+
+F&O list: one sheet, symbols in column A. It is the single source of truth for
+Profit Manager's FNO/TM value, which decides the PROP category everywhere. See
+db.TRIGGERS for how that is enforced.
+
+Both uploads are two-step: the file is parsed and previewed, and nothing is
+written until the user confirms. The parsed list goes back to the browser and is
+posted again on confirm, so an abandoned preview leaves no state behind.
+"""
+import math
+import re
+from datetime import datetime
+
+import pandas as pd
+from flask import jsonify, render_template, request
+from flask_login import current_user, login_required
+
+from . import bp
+from .db import ensure_tables, get_db
+
+FUNDS = (('WM', 'WealthMantra'), ('GM', 'GrowthMantra'), ('PM', 'ProfitMantra'))
+FUND_NAMES = dict(FUNDS)
+
+# Sheet names accepted for each fund, compared with letters only, upper-cased.
+_SHEET_ALIASES = {
+    'WM': 'WM', 'WEALTH': 'WM', 'WEALTHMANTRA': 'WM',
+    'GM': 'GM', 'GROWTH': 'GM', 'GROWTHMANTRA': 'GM',
+    'PM': 'PM', 'PROFIT': 'PM', 'PROFITMANTRA': 'PM',
+}
+
+# A first cell that is one of these, or contains a space, is a header row.
+# Deliberately NOT "any lower-case text": a list typed in lower case would then
+# lose its first stock.
+_HEADER_WORDS = {'STOCK', 'STOCKS', 'SYMBOL', 'SYMBOLS', 'TICKER', 'TICKERS',
+                 'SCRIP', 'SCRIPS', 'CODE', 'NSECODE', 'NAME', 'COMPANY'}
+
+# Holdings that are not equities. Cash is never rated; ETFs are rated on the
+# price-based checks only (no quarterly profit to test).
+_CASH_LIKE = {'CASH', 'LIQUIDCASE', 'LIQUIDBEES', 'LIQUIDETF', 'LIQUIDIETF', 'LIQUID'}
+
+_SYMBOL_RE = re.compile(r'^[A-Z0-9][A-Z0-9&\-_]*$')
+
+FNO_REMINDER_DAYS = 30
+
+
+# ---------------------------------------------------------------- parsing
+
+def _cell_text(raw):
+    if raw is None:
+        return ''
+    if isinstance(raw, float):
+        if math.isnan(raw):
+            return ''
+        if raw.is_integer():          # a numeric code read as 500325.0
+            raw = int(raw)
+    return str(raw).strip()
+
+
+def parse_symbol_column(cells, detect_header=True):
+    """
+    Turn one spreadsheet column into a clean symbol list.
+
+    Returns {'symbols', 'header', 'duplicates', 'invalid'}: the header text if
+    row 1 was a header (None otherwise), and what was dropped. Blank cells are
+    skipped, a trailing .NS is removed, case is normalised.
+    """
+    cleaned = [t for t in (_cell_text(c) for c in cells) if t and t.lower() != 'nan']
+    header = None
+    if cleaned and detect_header:
+        first = cleaned[0]
+        if re.sub(r'[^A-Z]', '', first.upper()) in _HEADER_WORDS or ' ' in first:
+            header = cleaned.pop(0)
+
+    symbols, seen, duplicates, invalid = [], set(), [], []
+    for text in cleaned:
+        sym = text.upper()
+        if sym.endswith('.NS'):
+            sym = sym[:-3]
+        if not _SYMBOL_RE.match(sym):
+            invalid.append(text)
+            continue
+        if sym in seen:
+            duplicates.append(sym)
+            continue
+        seen.add(sym)
+        symbols.append(sym)
+    return {'symbols': symbols, 'header': header,
+            'duplicates': duplicates, 'invalid': invalid}
+
+
+def classify_holding(symbol):
+    """'cash', 'etf' or 'stock'."""
+    if symbol in _CASH_LIKE:
+        return 'cash'
+    if symbol.endswith('BEES') or 'ETF' in symbol:
+        return 'etf'
+    return 'stock'
+
+
+def _first_column(df):
+    return df.iloc[:, 0].tolist() if df.shape[1] else []
+
+
+def parse_fund_workbook(file_storage):
+    """
+    Read the holdings workbook. Returns (funds, notes, error).
+
+    funds: {'WM': [{'symbol', 'kind'}, ...], 'GM': [...], 'PM': [...]}
+    All three funds must be present, because an upload replaces every fund's
+    holdings: a missing sheet would otherwise wipe that fund silently.
+    """
+    name = (file_storage.filename or '').lower()
+    if not name.endswith(('.xlsx', '.xlsm', '.xls')):
+        return None, [], 'Upload an Excel workbook (.xlsx) with one sheet per fund.'
+    try:
+        sheets = pd.read_excel(file_storage, sheet_name=None, header=None)
+    except Exception as e:
+        return None, [], f'Could not read the workbook: {e}'
+
+    funds, notes, ignored = {}, [], []
+    for sheet_name, df in sheets.items():
+        code = _SHEET_ALIASES.get(re.sub(r'[^A-Z]', '', str(sheet_name).upper()))
+        if not code:
+            ignored.append(str(sheet_name))
+            continue
+        if code in funds:
+            return None, [], f"Two sheets both look like {FUND_NAMES[code]} ({code}). Keep one."
+        parsed = parse_symbol_column(_first_column(df))
+        funds[code] = [{'symbol': s, 'kind': classify_holding(s)} for s in parsed['symbols']]
+        bits = [f"{len(parsed['symbols'])} entries"]
+        if parsed['header']:
+            bits.append(f"row 1 '{parsed['header']}' read as a header")
+        if parsed['duplicates']:
+            bits.append(f"duplicates skipped: {', '.join(parsed['duplicates'])}")
+        if parsed['invalid']:
+            bits.append(f"unreadable cells skipped: {', '.join(parsed['invalid'][:5])}")
+        notes.append(f"Sheet '{sheet_name}' → {code}: " + '; '.join(bits))
+
+    missing = [code for code, _ in FUNDS if code not in funds]
+    if missing:
+        found = ', '.join(map(str, sheets.keys())) or 'none'
+        return None, notes, (f"Missing a sheet for {', '.join(missing)}. Sheets found: {found}. "
+                             f"Name them WM, GM and PM.")
+    if ignored:
+        notes.append(f"Ignored sheets that aren't a fund: {', '.join(ignored)}")
+    return funds, notes, None
+
+
+def parse_fno_file(file_storage):
+    """Read the F&O list (first sheet, or a CSV). Returns (parsed, error)."""
+    name = (file_storage.filename or '').lower()
+    try:
+        if name.endswith('.csv'):
+            df = pd.read_csv(file_storage, header=None)
+        elif name.endswith(('.xlsx', '.xlsm', '.xls')):
+            df = pd.read_excel(file_storage, sheet_name=0, header=None)
+        else:
+            return None, 'Upload the F&O list as .xlsx or .csv.'
+    except Exception as e:
+        return None, f'Could not read the file: {e}'
+    parsed = parse_symbol_column(_first_column(df))
+    if not parsed['symbols']:
+        return None, 'No symbols found in column A.'
+    return parsed, None
+
+
+# ---------------------------------------------------------------- storage
+
+def _now():
+    return datetime.now().strftime('%Y-%m-%d %H:%M:%S')
+
+
+def _record_upload(conn, list_name, filename, count):
+    conn.execute(
+        """INSERT INTO list_uploads (list_name, uploaded_at, filename, item_count)
+           VALUES (?, ?, ?, ?)
+           ON CONFLICT(list_name) DO UPDATE SET uploaded_at = excluded.uploaded_at,
+               filename = excluded.filename, item_count = excluded.item_count""",
+        (list_name, _now(), filename, count))
+
+
+def save_fund_holdings(conn, funds, filename=None):
+    """Replace every fund's holdings. `funds` maps fund code -> list of symbols."""
+    conn.execute('DELETE FROM fund_holdings')
+    total = 0
+    for code, _ in FUNDS:
+        for position, sym in enumerate(funds.get(code, []), start=1):
+            conn.execute(
+                'INSERT OR IGNORE INTO fund_holdings (fund, symbol, kind, position) VALUES (?, ?, ?, ?)',
+                (code, sym, classify_holding(sym), position))
+            total += 1
+    _record_upload(conn, 'funds', filename, total)
+    conn.commit()
+    return total
+
+
+def get_fund_holdings(conn):
+    """{'WM': [{'symbol', 'kind'}, ...], ...} in upload order."""
+    out = {code: [] for code, _ in FUNDS}
+    for r in conn.execute('SELECT fund, symbol, kind FROM fund_holdings ORDER BY fund, position'):
+        out.setdefault(r['fund'], []).append({'symbol': r['symbol'], 'kind': r['kind']})
+    return out
+
+
+def holdings_by_symbol(conn):
+    """{'DIVISLAB': ['WM', 'PM'], ...} — which funds hold each symbol."""
+    out = {}
+    for r in conn.execute('SELECT fund, symbol FROM fund_holdings ORDER BY fund'):
+        out.setdefault(r['symbol'], []).append(r['fund'])
+    return out
+
+
+def get_fno_symbols(conn):
+    return {r['symbol'] for r in conn.execute('SELECT symbol FROM fno_symbols')}
+
+
+def fno_list_active(conn):
+    """True once an F&O list has been uploaded; FNO/TM is then list-driven."""
+    try:
+        return conn.execute('SELECT 1 FROM fno_symbols LIMIT 1').fetchone() is not None
+    except Exception:
+        return False
+
+
+def preview_fno_change(conn, symbols, user_id):
+    """What applying this list would change in the user's Profit Manager."""
+    wanted = set(symbols)
+    rows = conn.execute('SELECT symbol, idx_type FROM profit_tracker WHERE user_id = ?',
+                        (user_id,)).fetchall()
+    tracked = {r['symbol'] for r in rows}
+    to_fno = sorted(r['symbol'] for r in rows if r['symbol'] in wanted and r['idx_type'] != 'FNO')
+    to_tm = sorted(r['symbol'] for r in rows if r['symbol'] not in wanted and r['idx_type'] != 'TM')
+    not_tracked = sorted(wanted - tracked)
+    return {
+        'count': len(wanted),
+        'to_fno': to_fno,
+        'to_tm': to_tm,
+        'unchanged': len(rows) - len(to_fno) - len(to_tm),
+        'not_in_profit_manager': not_tracked,
+    }
+
+
+def apply_fno_list(conn, symbols, filename=None):
+    """
+    Store the list and set every Profit Manager row's FNO/TM from it.
+
+    The update covers all rows, not one user's: F&O membership is a property of
+    the stock. The triggers keep it that way for rows written later.
+    """
+    ensure_tables(conn)
+    conn.execute('DELETE FROM fno_symbols')
+    conn.executemany('INSERT OR IGNORE INTO fno_symbols (symbol) VALUES (?)',
+                     [(s,) for s in symbols])
+    before = conn.total_changes
+    conn.execute(
+        """UPDATE profit_tracker
+              SET idx_type = CASE WHEN symbol IN (SELECT symbol FROM fno_symbols)
+                                  THEN 'FNO' ELSE 'TM' END
+            WHERE idx_type IS NOT CASE WHEN symbol IN (SELECT symbol FROM fno_symbols)
+                                       THEN 'FNO' ELSE 'TM' END""")
+    changed = conn.total_changes - before
+    _record_upload(conn, 'fno', filename, len(symbols))
+    conn.commit()
+    return changed
+
+
+# ---------------------------------------------------------------- status
+
+def _age_days(stamp):
+    try:
+        return (datetime.now() - datetime.strptime(stamp, '%Y-%m-%d %H:%M:%S')).days
+    except (TypeError, ValueError):
+        return None
+
+
+def list_status(conn):
+    """Upload dates, ages and whether the monthly F&O reminder is due."""
+    rows = {r['list_name']: dict(r) for r in conn.execute('SELECT * FROM list_uploads')}
+    for r in rows.values():
+        r['age_days'] = _age_days(r.get('uploaded_at'))
+    fno = rows.get('fno')
+    fno_due = fno is None or (fno['age_days'] is not None and fno['age_days'] >= FNO_REMINDER_DAYS)
+    return {'funds': rows.get('funds'), 'fno': fno, 'fno_due': fno_due,
+            'reminder_days': FNO_REMINDER_DAYS}
+
+
+def fno_reminder_text(status):
+    if not status['fno_due']:
+        return None
+    if status['fno'] is None:
+        return 'No F&O list uploaded yet, so FNO/TM is still set by hand.'
+    return (f"The F&O list was last uploaded {status['fno']['age_days']} days ago. "
+            f"Upload this month's list.")
+
+
+@bp.app_context_processor
+def _inject_fno_reminder():
+    """Feeds the monthly reminder strip in base.html, and marks FNO/TM as
+    list-driven in Profit Manager. Logged-in pages only."""
+    try:
+        if not current_user.is_authenticated:
+            return {}
+        conn = get_db()
+        try:
+            status = list_status(conn)
+            return {'fno_reminder': fno_reminder_text(status),
+                    'fno_list_on': status['fno'] is not None and fno_list_active(conn)}
+        finally:
+            conn.close()
+    except Exception:
+        return {}     # the strip is a convenience; never break a page over it
+
+
+# ---------------------------------------------------------------- routes
+
+@bp.route('/lists')
+@login_required
+def lists_page():
+    conn = get_db()
+    try:
+        ensure_tables(conn)
+        status = list_status(conn)
+        holdings = get_fund_holdings(conn)
+        fno = sorted(get_fno_symbols(conn))
+    finally:
+        conn.close()
+    return render_template('live/lists.html', active_page='live_lists', status=status,
+                           holdings=holdings, funds=FUNDS, fno=fno)
+
+
+@bp.route('/lists/funds/preview', methods=['POST'])
+@login_required
+def funds_preview():
+    file = request.files.get('file')
+    if not file or not file.filename:
+        return jsonify({'success': False, 'error': 'Choose a file first.'})
+    funds, notes, error = parse_fund_workbook(file)
+    if error:
+        return jsonify({'success': False, 'error': error, 'notes': notes})
+    return jsonify({'success': True, 'funds': funds, 'notes': notes, 'filename': file.filename,
+                    'names': FUND_NAMES})
+
+
+@bp.route('/lists/funds/apply', methods=['POST'])
+@login_required
+def funds_apply():
+    data = request.get_json(silent=True) or {}
+    raw = data.get('funds') or {}
+    funds = {}
+    for code, _ in FUNDS:
+        # Re-clean on the server; never trust the browser's copy as-is.
+        funds[code] = parse_symbol_column(raw.get(code) or [], detect_header=False)['symbols']
+        if not funds[code]:
+            return jsonify({'success': False, 'error': f'{FUND_NAMES[code]} has no symbols.'})
+    conn = get_db()
+    try:
+        ensure_tables(conn)
+        total = save_fund_holdings(conn, funds, data.get('filename'))
+    finally:
+        conn.close()
+    return jsonify({'success': True, 'saved': total})
+
+
+@bp.route('/lists/fno/preview', methods=['POST'])
+@login_required
+def fno_preview():
+    file = request.files.get('file')
+    if not file or not file.filename:
+        return jsonify({'success': False, 'error': 'Choose a file first.'})
+    parsed, error = parse_fno_file(file)
+    if error:
+        return jsonify({'success': False, 'error': error})
+    conn = get_db()
+    try:
+        ensure_tables(conn)
+        diff = preview_fno_change(conn, parsed['symbols'], current_user.id)
+    finally:
+        conn.close()
+    return jsonify({'success': True, 'symbols': parsed['symbols'], 'header': parsed['header'],
+                    'duplicates': parsed['duplicates'], 'invalid': parsed['invalid'],
+                    'filename': file.filename, **diff})
+
+
+@bp.route('/lists/fno/apply', methods=['POST'])
+@login_required
+def fno_apply():
+    data = request.get_json(silent=True) or {}
+    symbols = parse_symbol_column(data.get('symbols') or [], detect_header=False)['symbols']
+    if not symbols:
+        return jsonify({'success': False, 'error': 'No symbols to save.'})
+    conn = get_db()
+    try:
+        changed = apply_fno_list(conn, symbols, data.get('filename'))
+    finally:
+        conn.close()
+    return jsonify({'success': True, 'saved': len(symbols), 'changed': changed})

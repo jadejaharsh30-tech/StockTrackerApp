@@ -66,24 +66,28 @@ The nav bar (`templates/base.html`) groups every workflow below into three menus
 ### 4.2 Daily Tracker & GO List (`stocks` table)
 The operational core. `/dashboard` LEFT JOINs `stocks` with `profit_tracker` (by symbol+user) and batch-fetches live prices via `get_live_prices_cache()` → `DataManager` (5-min cache). Adding a stock (`/add`, `/add_stock_ajax`) validates the ticker, upserts a `profit_tracker` row if missing, then inserts into `stocks` (rounding, stop_loss, ath_outperformance, is_green_candle, is_close_above_ath — these three flags are entered by hand, not computed by the app itself here).
 
-Every row is classified by the same rule, computed inline wherever it's needed (dashboard, GO List, archive) — **not** a shared/importable function, and duplicated verbatim between `app.py` and `daily_tasks.py`:
+Every row is classified by the same rule, which lives in one place, **`trade_rules.py`**, imported by `app.py` (dashboard, AJAX add, GO List) and `daily_tasks.py` (archive). It used to be duplicated verbatim in both files and re-typed in four places:
 
 ```
 category, remark = get_investment_category(ath_outperformance, ath_profit, idx_type)
   ath_outperformance != 'Y'                                   → NO ENTRY ("ATH OP is 'N'")
-  ath_outperformance == 'Y' and ath_profit == 'Y'             → FUND    (idx_type irrelevant)
+  ath_outperformance == 'Y' and ath_profit == 'Y' and FNO     → FUND + PROP
+  ath_outperformance == 'Y' and ath_profit == 'Y' and not FNO → FUND
   ath_outperformance == 'Y' and ath_profit != 'Y' and FNO     → PROP
   ath_outperformance == 'Y' and ath_profit != 'Y' and not FNO → NO ENTRY ("Index is not 'FNO'")
 
-ATH outperformance is the hard gate — nothing enters without it. ath_profit == 'Y'
-promotes to FUND on its own; FNO-only names fall back to PROP.
+ATH outperformance is the hard gate — nothing enters without it. A stock with
+profit at ATH that is also F&O qualifies for both desks (FUND + PROP).
 
-is_tracked = category in (FUND, PROP)
-price_gt_rounding = cmp > rounding
+is_tracked = category in (FUND, PROP, FUND + PROP)
+price_gt_rounding = scan's is_close_above_ath   if the row came from the ATH scan
+                    cmp > rounding               if the row was added by hand
 final_trigger = "GO" if is_tracked and is_green_candle=='Y'
                         and price_gt_rounding and is_close_above_ath=='Y'
                 else "WAIT"
 ```
+
+FNO/TM (`idx_type`) comes from the uploaded F&O list once one exists (§8.2).
 
 `/go-list` re-runs this filter (recomputed inline again, a third copy of the same conditional) to show only the `GO` subset, fetching live prices one-by-one rather than batched. Deleting from the daily tracker (`/delete`, `/delete-all`, `/delete-selected`) never touches `profit_tracker` — the cascade only goes the other direction (see 4.3).
 
@@ -845,3 +849,95 @@ TradingView chart and count bars back to the latest one:
 Do it on a **full-history** stock during **live market hours**. A short listing
 anchors on its own first bar, where a one-bar difference moves everything, and a
 post-market run cannot distinguish a window error from a stale after-hours bar.
+
+## 8. Turtle Live: Live ATH Scanner and Exit Radar (in progress)
+
+A team-facing module inspired by a colleague's Streamlit app
+(`ath-screener-turtlewealth.streamlit.app`), built into this app rather than
+copied. Its code lives in `turtle_live/` (blueprint `live`, prefix `/live`,
+templates in `templates/live/`) and touches the rest of the app only through
+`tracker.db`, so it can later move to its own web app without a rewrite. The
+colleague's shared source zip was an older, partial version (three conditions,
+ATH on close, no profit check); only its design was reused: a morning job
+rebuilds stores from history, and a 15-minute job compares live prices to them.
+
+Everything below was agreed with the user; record changes here.
+
+### 8.1 Hosting and access
+- PythonAnywhere **Beginner** plan, kept as is: one web app, no always-on tasks,
+  scheduler at most daily. So the module lives inside this app.
+- Public pages are **read-only, no login, behind an unguessable token in the
+  URL**. Uploads, manual runs and overrides need the logged-in app.
+- **Scheduling via GitHub Actions** (free for this public repo), calling a secret
+  URL on the site: every 15 min 09:15–16:15 IST on weekdays, plus 08:30 IST for
+  the morning job. GitHub pauses schedules in a repo with no commits for 60 days,
+  so the page **also refreshes itself** when opened during market hours with data
+  older than 15 min. Setup steps are handed to the user at the end of the build.
+- A run **keeps the previous results on screen until it completes**, then swaps.
+  After 15:30 results are labelled provisional until the official (closing
+  auction) close is in.
+
+### 8.2 Lists (Phase 1, done)
+- **Fund holdings:** one workbook, sheets WM / GM / PM (WealthMantra,
+  GrowthMantra, ProfitMantra), symbols in column A; header row auto-detected;
+  each upload replaces all three funds; a workbook missing a fund is refused so it
+  can't wipe one. `CASH`/`LIQUIDCASE` = cash (never rated); `*BEES`/`*ETF*` = ETF.
+- **F&O list:** single source of truth for Profit Manager's FNO/TM, enforced by
+  database triggers (CLAUDE.md, Conventions). Monthly reminder strip after 30 days.
+- Both: preview, then write on confirm. Page: `/live/lists`.
+
+### 8.3 Category changes (Phase 1, done)
+- `FUND + PROP` for a stock with profit at ATH that is also F&O: GO for both.
+  Dashboard, GO list, nightly archive, both calculators (show both sizings), and a
+  new Category column on the EOD scanner (from current Profit Manager values).
+- Scan-added dashboard rows carry the scan's Close > ATH as their CMP > Rounding
+  leg (`stocks.source = 'scan'`); hand-added rows keep the live check. Rows that
+  predate the change count as hand-added.
+- All of it lives in `trade_rules.py`, the one copy of these rules.
+
+### 8.4 Live ATH Scanner (Phase 2)
+- Replaces the **Turtle Dashboard** page and menu entry (`/dashboard/turtle`,
+  market breadth) entirely. The separate Turtle Research page stays.
+- Universe: the Profit Manager list (which is the Nifty Total Market 750).
+- **Same rules as the EOD scanner, separate state.** Never writes ATH baselines,
+  `today_ath` or the EOD results tables; its own results table; skips a cycle
+  while an EOD scan or profit refresh holds `scanner_state`.
+- Layout: GO now FUND, GO now PROP (FUND + PROP shown in both), At ATH but not
+  triggered, No entry. Each row shows fund badges (WM/GM/PM) and an F&O badge.
+- Shows the time of the last run; logged-in users get a **Run Scan Now** button.
+- Prices from yfinance for now; a broker API (Upstox/Kite) may replace it later,
+  so keep the price fetch isolated.
+- **Baselines**, shared by both scanners:
+  - seeded in the background the moment a stock is added to Profit Manager;
+  - a morning job (08:30 IST) raises each `previous_ath` to yesterday's high when
+    yesterday went higher, skipping bad candles (volume under 1,000 shares, or a
+    high more than 2x the close). It never lowers a baseline, so manual
+    corrections survive. EOD Sync and Refresh Baselines keep working as before.
+
+### 8.5 Exit Radar (Phase 3)
+- Fund holdings only, one table per fund (WM, GM, PM). Each check scores **1 when
+  healthy, 0 when flagged**; total ascending (weakest first), **no tie-breaks**,
+  every column sortable.
+- Scored checks, all on daily candles, refreshed once a day after the close:
+  1. **Qtr profit not at ATH**: latest quarter below its all-time-high quarter,
+     from `profit_history` (the profit API). May later change to a YoY or
+     sequential dip if it flags too many stocks.
+  2. **Supertrend (15, 4) negative**: TradingView's `ta.supertrend` exactly: ATR is
+     Wilder's moving average of true range, bands on hl2, ratcheting.
+  3. **Close below swing low**: latest **confirmed** pivot low of TradingView's
+     ZigZag (`TradingView/ZigZag/9` library), deviation 5%, pivot legs 9 (= 4 bars
+     each side, so a swing low confirms 4 sessions late). Projected pivots ignored.
+- **RS** is shown (red below 100), not scored; same calculation as the scanners,
+  computed for every fund stock.
+- ETFs are rated on Supertrend and swing low only; cash is listed, not rated.
+- Prices unadjusted (user's TradingView ADJ is off).
+- **Exactness:** before shipping, check the Python versions bar by bar against
+  TradingView's own output via the TradingView connector, on the fund stocks.
+  Remaining differences come from data (yfinance vs TradingView's NSE feed).
+- **Overrides** (logged-in only): the Supertrend rating and the Swing Low value can
+  be overwritten. An override holds until the computed value changes, then
+  reverts and is highlighted for re-check; each records its date.
+
+### 8.6 Stock data card (Phase 4)
+- Fundamental Analysis data (yfinance) plus the Turtle 4-pillar grade as the
+  rating. **No Claude API and no AI-written notes.**

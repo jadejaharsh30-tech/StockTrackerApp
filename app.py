@@ -115,6 +115,29 @@ def get_db():
     conn.execute('PRAGMA journal_mode=WAL')  # Allow concurrent reads+writes
     return conn
 
+def _add_column_if_missing(cursor, table, column, decl):
+    """Idempotent ALTER TABLE, so an existing database upgrades itself on startup."""
+    existing = {row[1] for row in cursor.execute(f'PRAGMA table_info({table})')}
+    if existing and column not in existing:
+        cursor.execute(f'ALTER TABLE {table} ADD COLUMN {column} {decl}')
+
+def upgrade_schema():
+    """
+    Column additions that must exist before any route runs.
+
+    create_tables() only runs under `python app.py`; on PythonAnywhere the app
+    is imported by the WSGI file and create_tables() never runs. Anything a
+    route depends on therefore has to be applied here, at import. Read-only
+    unless a column is actually missing, so it is cheap on every start.
+    """
+    conn = get_db()
+    try:
+        cursor = conn.cursor()
+        _add_column_if_missing(cursor, 'stocks', 'source', 'TEXT')
+        conn.commit()
+    finally:
+        conn.close()
+
 def create_tables():
     conn = get_db()
     cursor = conn.cursor()
@@ -128,6 +151,10 @@ def create_tables():
             FOREIGN KEY (user_id) REFERENCES users (id)
         )
     ''')
+    # Where a dashboard row came from: 'scan' (Add Selected on the ATH scanner)
+    # or NULL for hand-added. Scan rows carry the scan's Close > ATH verdict as
+    # their CMP > Rounding test instead of re-testing it against the live price.
+    _add_column_if_missing(cursor, 'stocks', 'source', 'TEXT')
     cursor.execute('''
         CREATE TABLE IF NOT EXISTS profit_tracker (
             id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, symbol TEXT NOT NULL,
@@ -318,13 +345,9 @@ def get_live_prices_cache(symbols, cache_expiry_minutes=5):
     data = data_manager.get_prices(symbols, max_age_seconds=cache_expiry_minutes*60)
     return data
 
-# Logic is the same, but the source of the 'ath_outperformance' data will change
-def get_investment_category(ath_outperformance, ath_profit, idx_type):
-    if ath_outperformance == 'Y':
-        if ath_profit == 'Y': return "FUND", ""
-        elif idx_type == 'FNO': return "PROP", ""
-        else: return "NO ENTRY", "Index is not 'FNO'"
-    else: return "NO ENTRY", "ATH OP is 'N'"
+# Category and GO/WAIT rules live in trade_rules.py, shared with daily_tasks.py.
+from trade_rules import (get_investment_category, TRACKED_CATEGORIES,
+                         rounding_flag, final_trigger)
 
 def get_holding_details(symbol, user_id):
     """Fast version of holding details using DataManager."""
@@ -741,27 +764,20 @@ def dashboard():
             processed_stocks.append(display_stock)
             continue
         category, base_remarks = get_investment_category(stock['ath_outperformance'], stock['ath_profit'], stock['idx_type'])
-        final_remark = base_remarks
-        final_trigger = 'WAIT'
         cmp = live_data['price']
-        price_gt_rounding, risk = 'N/A', 'N/A'
-        if cmp != 'N/A':
-            price_gt_rounding = 'Y' if cmp > stock['rounding'] else 'N'
-            if stock['stop_loss'] and stock['stop_loss'] > 0:
-                risk = f"{round(((stock['stop_loss'] / cmp) - 1) * 100, 2)}%"
-            is_tracked = category in ['FUND', 'PROP']
-            if is_tracked:
-                if (stock['is_green_candle'] == 'Y' and price_gt_rounding == 'Y' and stock['is_close_above_ath'] == 'Y'):
-                    final_trigger = "GO"
-                    final_remark = ""
-                elif price_gt_rounding == 'N':
-                    final_remark = "Rounding > CMP"
+        risk = 'N/A'
+        if cmp != 'N/A' and stock['stop_loss'] and stock['stop_loss'] > 0:
+            risk = f"{round(((stock['stop_loss'] / cmp) - 1) * 100, 2)}%"
+        # Scan-added rows carry the scan's Close > ATH here; hand-added rows
+        # compare the live CMP with their rounding level (see trade_rules).
+        price_gt_rounding = rounding_flag(stock, cmp)
+        trigger, final_remark = final_trigger(category, stock, price_gt_rounding, base_remarks)
         display_stock.update({
             'cmp': cmp,
             'category': category,
             'price_gt_rounding': price_gt_rounding,
             'risk': risk,
-            'final_trigger': final_trigger,
+            'final_trigger': trigger,
             'remarks': final_remark
         })
         processed_stocks.append(display_stock)
@@ -905,27 +921,22 @@ def add_stock_ajax():
         conn.commit()
         # Fetch the new stock row data
         category, base_remarks = get_investment_category(ath_outperformance, ath_profit, idx_type)
-        final_remark = base_remarks
-        final_trigger = 'WAIT'
-        price_gt_rounding, risk = 'N/A', 'N/A'
-        if cmp:
-            price_gt_rounding = 'Y' if cmp > float(data['rounding']) else 'N'
-            if stop_loss and float(stop_loss) > 0:
-                risk = f"{round(((float(stop_loss) / cmp) - 1) * 100, 2)}%"
-            is_tracked = category in ['FUND', 'PROP']
-            if is_tracked:
-                if (data['is_green_candle'] == 'Y' and price_gt_rounding == 'Y' and data['is_close_above_ath'] == 'Y'):
-                    final_trigger = "GO"
-                    final_remark = ""
-                elif price_gt_rounding == 'N':
-                    final_remark = "Rounding > CMP"
+        risk = 'N/A'
+        if cmp and stop_loss and float(stop_loss) > 0:
+            risk = f"{round(((float(stop_loss) / cmp) - 1) * 100, 2)}%"
+        # Added through the form, so this is a hand-added row: live CMP vs rounding.
+        manual_row = {'source': None, 'rounding': float(data['rounding']),
+                      'is_green_candle': data['is_green_candle'],
+                      'is_close_above_ath': data['is_close_above_ath']}
+        price_gt_rounding = rounding_flag(manual_row, cmp or 'N/A')
+        trigger, final_remark = final_trigger(category, manual_row, price_gt_rounding, base_remarks)
         new_row = {
             'symbol': symbol,
             'cmp': cmp or 'N/A',
             'category': category,
             'price_gt_rounding': price_gt_rounding,
             'risk': risk,
-            'final_trigger': final_trigger,
+            'final_trigger': trigger,
             'remarks': final_remark,
             'rounding': data['rounding'],
             'stop_loss': stop_loss,
@@ -1631,13 +1642,16 @@ def go_list():
         if not stock['ath_profit']: continue
         # CHANGED: Pass the dynamic ath_outperformance value
         category, _ = get_investment_category(stock['ath_outperformance'], stock['ath_profit'], stock['idx_type'])
-        cmp = get_live_price(stock['symbol'])
-        if cmp:
-            price_gt_rounding = 'Y' if cmp > stock['rounding'] else 'N'
-            if category in ['FUND', 'PROP'] and stock['is_green_candle'] == 'Y' and price_gt_rounding == 'Y' and stock['is_close_above_ath'] == 'Y':
-                go_stock_data = dict(stock)
-                go_stock_data['category'] = category
-                go_stocks.append(go_stock_data)
+        if category not in TRACKED_CATEGORIES:
+            continue
+        # Scan-added rows decide from the scan's Close > ATH and need no live
+        # price; hand-added rows still compare the live CMP with their rounding.
+        cmp = None if rounding_flag(stock, None) != 'N/A' else get_live_price(stock['symbol'])
+        trigger, _ = final_trigger(category, stock, rounding_flag(stock, cmp))
+        if trigger == 'GO':
+            go_stock_data = dict(stock)
+            go_stock_data['category'] = category
+            go_stocks.append(go_stock_data)
     return render_template('go_list.html', stocks=go_stocks, active_page='go_list')
 
 @app.route('/history/<string:log_date>')
@@ -1851,8 +1865,16 @@ def toggle_profit_status(stock_id): # This function remains unchanged
 
 @app.route('/toggle-index-type/<int:stock_id>', methods=['POST'])
 @login_required
-def toggle_index_type(stock_id): # This function remains unchanged
+def toggle_index_type(stock_id):
     conn = get_db()
+    # Once an F&O list is uploaded it decides FNO/TM (enforced by a database
+    # trigger, see turtle_live/db.py), so a manual toggle would be reverted.
+    # Say so instead of appearing to work.
+    if fno_list_active(conn):
+        conn.close()
+        flash("FNO/TM now comes from the uploaded F&O list. Upload a new list under "
+              "Tools → Fund & F&O Lists to change it.", 'info')
+        return redirect(url_for('profit_manager'))
     stock = conn.execute('SELECT * FROM profit_tracker WHERE id = ? AND user_id = ?', (stock_id, current_user.id)).fetchone()
     if stock:
         new_status = 'TM' if stock['idx_type'] == 'FNO' else 'FNO'
@@ -3388,7 +3410,34 @@ def get_scanner_results():
     ?scope=tracked (default) is the Scanner View universe; ?scope=custom is the
     uploaded universe. They live in separate tables, so each survives the other.
     """
-    return jsonify(get_scan_results(_scan_scope()))
+    rows = get_scan_results(_scan_scope())
+    _attach_categories(rows, current_user.id)
+    return jsonify(rows)
+
+
+def _attach_categories(rows, user_id):
+    """
+    Add the dashboard category each hit would get if added now: the scan's
+    ATH O.P. combined with the CURRENT Profit Manager flag and FNO/TM value.
+    Read at request time, so it reflects an Apply Profit Flag or a new F&O list
+    without re-scanning. Symbols not in Profit Manager get no category.
+    """
+    if not rows:
+        return
+    conn = get_db()
+    try:
+        tracker = {r['symbol']: (r['ath_profit'], r['idx_type']) for r in conn.execute(
+            'SELECT symbol, ath_profit, idx_type FROM profit_tracker WHERE user_id = ?', (user_id,))}
+    finally:
+        conn.close()
+    for row in rows:
+        if row['symbol'] not in tracker:
+            row['category'], row['category_reason'] = None, 'Not in Profit Manager'
+            continue
+        ath_profit, idx_type = tracker[row['symbol']]
+        row['category'], row['category_reason'] = get_investment_category(
+            row.get('ath_outperformance'), ath_profit, idx_type)
+        row['idx_type'] = idx_type
 
 @app.route('/api/scanner/upload-universe', methods=['POST'])
 @login_required
@@ -3717,11 +3766,13 @@ def bulk_add_portfolio():
             green_candle = entry.get('green_candle', '')
             close_gt_ath = entry.get('close_gt_ath', '')
             
-            # Insert into stocks table (rounding = trigger_price)
+            # Insert into stocks table (rounding = trigger_price). source='scan'
+            # makes the dashboard use the scan's Close > ATH as its CMP > Rounding
+            # test, instead of re-testing the same level against the live price.
             conn.execute(
                 '''INSERT INTO stocks 
-                   (user_id, symbol, rounding, stop_loss, ath_outperformance, is_green_candle, is_close_above_ath) 
-                   VALUES (?, ?, ?, ?, ?, ?, ?)''',
+                   (user_id, symbol, rounding, stop_loss, ath_outperformance, is_green_candle, is_close_above_ath, source) 
+                   VALUES (?, ?, ?, ?, ?, ?, ?, 'scan')''',
                 (
                     current_user.id, symbol,
                     float(trigger_price),
@@ -3754,6 +3805,15 @@ def turtle_research():
     """Redirects legacy route to new Turtle Terminal."""
     return redirect(url_for('turtle_dashboard'))
 
+
+# --- SCHEMA UPGRADES + TURTLE LIVE MODULE ---
+# Both run at import, not under __main__, because PythonAnywhere imports this
+# file through its WSGI config and never executes the __main__ block.
+upgrade_schema()
+from turtle_live import bp as turtle_live_bp, ensure_tables as turtle_live_ensure_tables
+from turtle_live.lists import fno_list_active
+turtle_live_ensure_tables()
+app.register_blueprint(turtle_live_bp)
 
 # --- INITIATE APP ---
 if __name__ == '__main__':

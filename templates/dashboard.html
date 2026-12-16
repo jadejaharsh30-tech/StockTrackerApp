@@ -85,8 +85,9 @@
             <label for="filter-category" style="font-size: 0.95em;">Category</label>
             <select id="filter-category" style="font-size: 0.95em; padding: 4px 8px;">
                 <option value="">All Categories</option>
-                <option value="FUND">FUND</option>
-                <option value="PROP">PROP</option>
+                <option value="FUND" title="Includes FUND + PROP">FUND</option>
+                <option value="PROP" title="Includes FUND + PROP">PROP</option>
+                <option value="FUND + PROP">FUND + PROP only</option>
                 <option value="NO ENTRY">NO ENTRY</option>
             </select>
         </div>
@@ -468,7 +469,14 @@
             let shouldShow = true;
 
             if (symbol && !stockSymbol.includes(symbol)) shouldShow = false;
-            if (category && stockCategory !== category) shouldShow = false;
+            // A FUND + PROP stock is GO for both desks, so it shows under either.
+            if (category) {
+                const legs = stockCategory.trim().split(' + ');
+                const matches = (category === 'FUND' || category === 'PROP')
+                    ? legs.includes(category)
+                    : stockCategory.trim() === category;
+                if (!matches) shouldShow = false;
+            }
             if (trigger && stockTrigger !== trigger) shouldShow = false;
             if (risk && stockRisk !== risk) shouldShow = false;
 
@@ -575,7 +583,9 @@
                 const stopLoss = parseFloat(calcRow.querySelector('.inline-stop-loss').value);
                 const category = stockRow.getAttribute('data-category');
                 const totalCapital = 10000000;
-                const riskPct = (category === 'FUND') ? 1.2 : 10;
+                // FUND sizes by allocation at 1.2% risk, PROP by shares at 10%.
+                // A FUND + PROP stock gets both, since either desk may take it.
+                const legs = (category || '').split(' + ');
                 // Calculation logic
                 if (isNaN(entry) || isNaN(stopLoss) || entry <= 0 || stopLoss <= 0) {
                     calcRow.querySelector('.inline-calc-results').innerHTML = '<span style="color:var(--danger-color)">Please fill all fields with positive numbers.</span>';
@@ -586,17 +596,16 @@
                     return;
                 }
                 const riskPerShare = entry - stopLoss;
-                const capitalToRisk = totalCapital * (riskPct / 100);
-                const sharesToBuy = Math.floor(capitalToRisk / riskPerShare);
-                const amountRequired = sharesToBuy * entry;
-                const allocation = (amountRequired / totalCapital) * 100;
-                if (category === 'FUND') {
-                    calcRow.querySelector('.inline-calc-results').innerHTML = `Allocation: <b>${allocation.toFixed(2)}%</b>`;
-                } else if (category === 'PROP') {
-                    calcRow.querySelector('.inline-calc-results').innerHTML = `Shares: <b>${sharesToBuy}</b>`;
-                } else {
-                    calcRow.querySelector('.inline-calc-results').innerHTML = '<span style="color:var(--danger-color)">Unknown category.</span>';
-                }
+                const sizeAt = riskPct => {
+                    const sharesToBuy = Math.floor(totalCapital * (riskPct / 100) / riskPerShare);
+                    return { shares: sharesToBuy, allocation: (sharesToBuy * entry / totalCapital) * 100 };
+                };
+                const parts = [];
+                if (legs.includes('FUND')) parts.push(`FUND allocation: <b>${sizeAt(1.2).allocation.toFixed(2)}%</b>`);
+                if (legs.includes('PROP')) parts.push(`PROP shares: <b>${sizeAt(10).shares}</b>`);
+                calcRow.querySelector('.inline-calc-results').innerHTML = parts.length
+                    ? parts.join(' &nbsp;|&nbsp; ')
+                    : '<span style="color:var(--danger-color)">Unknown category.</span>';
             });
         });
         // Close button logic

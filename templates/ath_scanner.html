@@ -920,6 +920,25 @@
         return `<b style="color: var(--warning-color);" title="Your manual flag is ${manual}; ${why}">${manual} → ${computed}</b>`;
     }
 
+    // Category the dashboard would assign. Computed server-side from the
+    // CURRENT Profit Manager values, so it follows Apply Profit Flag and the
+    // uploaded F&O list without a re-scan.
+    function categoryCell(row) {
+        if (!row.category) {
+            return `<span style="color: var(--text-muted);" title="${row.category_reason || ''}">–</span>`;
+        }
+        const colours = {
+            'FUND': 'background:#dcfce7; color:#166534;',
+            'PROP': 'background:#dbeafe; color:#1e40af;',
+            'FUND + PROP': 'background:#ede9fe; color:#5b21b6;',
+        };
+        const style = colours[row.category] || 'background:var(--hover-bg); color:var(--text-muted);';
+        const tip = row.category === 'FUND + PROP'
+            ? 'Profit at ATH and an F&O stock: GO for both the fund and prop.'
+            : (row.category_reason || '');
+        return `<span style="${style} padding:2px 8px; border-radius:6px; font-size:0.78rem; font-weight:600; white-space:nowrap;" title="${tip}">${row.category}</span>`;
+    }
+
     // ====================== APPLY COMPUTED PROFIT FLAG ======================
     async function applyProfitFlags(scope) {
         scope = scope || 'tracked';
@@ -952,11 +971,16 @@
             }
             setScopeStatus(scope, msg);
 
-            // Reflect the new manual values in the table without a re-scan
+            // Reflect the new manual values in the table without a re-scan.
+            // Re-read the rows so Category, which depends on the flag, updates too.
             (data.updated || []).forEach(u => {
                 const row = (scanRows[scope] || []).find(r => r.symbol === u.symbol);
                 if (row) row.manual_ath_profit = u.ath_profit;
             });
+            try {
+                const fresh = await (await fetch(`/api/scanner/results?scope=${scope}`)).json();
+                if (Array.isArray(fresh) && fresh.length) scanRows[scope] = fresh;
+            } catch (e) { /* keep the locally patched rows */ }
             renderScannerResults(null, scope);
         } catch (e) {
             setScopeStatus(scope, 'Network error applying profit flags.');
@@ -1002,6 +1026,7 @@
                     <th>ATH RS</th>
                     <th id="thProfit" title="Whether the stock meets the Req. Profit condition selected for this scan.">Profit</th>
                     <th title="Your current manual ath_profit flag in Profit Manager. Driven by the strict Dual test regardless of the scan criterion.">Manual</th>
+                    <th title="The dashboard category this stock would get if added now: ATH O.P. from this scan, plus your current Profit Manager flag and F&O status.">Category</th>
                     <th style="width: 120px;">Stop Loss</th>
                 </tr>
             </thead>
@@ -1024,6 +1049,7 @@
                 <td style="color: var(--text-muted); font-size: 0.9rem;" title="${rsTitle(row)}">${rsCell(row.ath_rs, row)}</td>
                 <td>${profitBadge(row)}</td>
                 <td style="font-size: 0.85rem; color: var(--text-muted);">${manualCell(row)}</td>
+                <td>${categoryCell(row)}</td>
                 <td><input type="number" class="inline-input" step="0.05" placeholder="SL" data-field="stop_loss"></td>
             `;
             tbody.appendChild(tr);
