@@ -193,6 +193,32 @@
             transition: background-color 0.3s, color 0.3s;
         }
 
+        /* Labels stay on one line: with five menus the bar would otherwise wrap the
+           title and push the ▾ arrows under their labels on a 1024px screen.
+           Desktop only: on a phone the title still wraps to fit. */
+        @media (min-width: 769px) {
+            nav > a,
+            nav .nav-menu > li > a,
+            .dropbtn {
+                white-space: nowrap;
+            }
+        }
+
+        /* Narrower desktops: tighter spacing, and below 1024px whole items wrap
+           to a second row rather than running off the side. */
+        @media (min-width: 769px) and (max-width: 1100px) {
+            nav ul {
+                gap: 0.3em;
+            }
+        }
+
+        @media (min-width: 769px) and (max-width: 1023px) {
+            nav .nav-menu {
+                flex-wrap: wrap;
+                row-gap: 4px;
+            }
+        }
+
         nav a:hover,
         nav a.active {
             background-color: var(--primary-color);
@@ -1432,13 +1458,21 @@
                     <li><a href="{{ url_for('dashboard') }}"
                             class="{{ 'active' if active_page == 'dashboard' else '' }}">Dashboard</a></li>
 
-                    <!-- 2. RESEARCH DROPDOWN -->
+                    <!-- 2. LIVE DROPDOWN (Turtle Live: How it works and Settings are in its own tab bar) -->
                     <li class="dropdown">
-                        <button class="dropbtn">Research ▾</button>
+                        <button class="dropbtn">Live ▾</button>
                         <div class="dropdown-content">
                             <a href="{{ url_for('live.scanner') }}">⚡ Live ATH Scanner</a>
                             <a href="{{ url_for('live.radar_page') }}">🎯 Exit Radar</a>
                             <a href="{{ url_for('live.stock_page') }}">🔎 Stock Detail</a>
+                            <a href="{{ url_for('live.fund_review') }}">📊 Fund Review</a>
+                        </div>
+                    </li>
+
+                    <!-- 3. RESEARCH DROPDOWN -->
+                    <li class="dropdown">
+                        <button class="dropbtn">Research ▾</button>
+                        <div class="dropdown-content">
                             <a href="{{ url_for('sectors') }}">📊 Sector Analytics</a>
                             <a href="{{ url_for('fundamental_analysis') }}">🧬 Fundamental Analysis</a>
                             <a href="{{ url_for('analytics') }}">📊 Deep Analytics (Sector)</a>
@@ -1447,7 +1481,7 @@
                         </div>
                     </li>
 
-                    <!-- 3. WEALTH DROPDOWN -->
+                    <!-- 4. WEALTH DROPDOWN -->
                     <li class="dropdown">
                         <button class="dropbtn">My Wealth ▾</button>
                         <div class="dropdown-content">
@@ -1456,11 +1490,10 @@
                             <a href="{{ url_for('profit_manager') }}">💰 Profit Manager</a>
                             <a href="{{ url_for('history') }}">📜 Trade History</a>
                             <a href="{{ url_for('performance') }}">📈 Performance</a>
-                            <a href="{{ url_for('live.fund_review') }}">📊 Fund Review</a>
                         </div>
                     </li>
 
-                    <!-- 4. TOOLS DROPDOWN -->
+                    <!-- 5. TOOLS DROPDOWN -->
                     <li class="dropdown">
                         <button class="dropbtn">Tools ▾</button>
                         <div class="dropdown-content">

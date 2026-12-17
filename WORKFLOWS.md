@@ -57,11 +57,12 @@ Within `tracker.db`, table creation is itself scattered across `init_base_tables
 
 ## 3. Navigation map
 
-The nav bar (`templates/base.html`) groups every workflow below into three menus plus auth:
+The nav bar (`templates/base.html`) groups every workflow below into four menus plus Dashboard and auth:
 
-- **Research**: ⚡ Live ATH Scanner (replaced the Turtle Dashboard), 🎯 Exit Radar, 🔎 Stock Detail, Sector Analytics, Fundamental Analysis, Deep Analytics (Sector), News Feed, Results Calendar
-- **Portfolio** (My Wealth): Portfolio, Watchlist, Profit Manager, Trade History, Performance, 📊 Fund Review (§8.8; replaced PMS Review)
-- **Trading Tools**: GO List (Breakouts), ATH Scanner, Price Alerts
+- **Live**: ⚡ Live ATH Scanner (replaced the Turtle Dashboard), 🎯 Exit Radar, 🔎 Stock Detail, 📊 Fund Review (§8.8; replaced PMS Review). The Turtle Live pages (§8); their How it works and Settings pages are only in those pages' own tab bar, by the user's choice.
+- **Research**: Sector Analytics, Fundamental Analysis, Deep Analytics (Sector), News Feed, Results Calendar
+- **Portfolio** (My Wealth): Portfolio, Watchlist, Profit Manager, Trade History, Performance
+- **Trading Tools** (Tools): GO List (Breakouts), ATH Scanner, 📋 Fund & F&O Lists, Price Alerts
 
 `/` itself is not a page — it just redirects to `/login`. The home page after login is `/dashboard`.
 
@@ -923,7 +924,7 @@ Everything below was agreed with the user; record changes here.
 - All of it lives in `trade_rules.py`, the one copy of these rules.
 
 ### 8.4 Live ATH Scanner (Phase 2, done)
-Page `/live/` (Research → ⚡ Live ATH Scanner). It replaces the Turtle Dashboard
+Page `/live/` (Live → ⚡ Live ATH Scanner). It replaces the Turtle Dashboard
 entirely (§4.9). (`/turtle-research` was only ever a redirect to the Turtle
 Dashboard, not a separate page; it now redirects here too.)
 
@@ -1029,7 +1030,7 @@ plus `0 11 * * *` in UTC). The old per-job routes (`/live/cron/scan|morning|rada
 still work.
 
 ### 8.5 Exit Radar (Phase 3, done)
-Page `/live/radar` (Research → 🎯 Exit Radar, and a tab next to the Live
+Page `/live/radar` (Live → 🎯 Exit Radar, and a tab next to the Live
 Scanner); read-only at `/live/s/<token>/radar` with the same token.
 
 **Checks.** Each scores 1 when shown to be healthy and 0 otherwise (no data
@@ -1137,7 +1138,7 @@ rating flips, or a new swing low confirms) the override is dropped
 dismisses it. The public page hides who set an override.
 
 ### 8.6 Stock Detail (Phase 4, built)
-Page `/live/stock/<SYMBOL>` (Research → 🔎 Stock Detail, and a tab on the logged-in
+Page `/live/stock/<SYMBOL>` (Live → 🔎 Stock Detail, and a tab on the logged-in
 Turtle Live pages); read-only at `/live/s/<token>/stock/<SYMBOL>`, reached only by
 clicking a symbol. Every symbol on
 the Live ATH Scanner and the Exit Radar links to it. Code: `turtle_live/card.py`,
@@ -1309,7 +1310,7 @@ was generated from the original file (the CSS and slide markup spliced in
 verbatim; the WM slide became a Jinja macro for all three funds). Code:
 `turtle_live/fund_review.py` (data, sheets, ledger, job) and
 `turtle_live/fund_review_views.py` (routes). Logged in at `/live/funds`
-(My Wealth → 📊 Fund Review, and a tab on the Turtle Live pages); read-only on
+(Live → 📊 Fund Review, and a tab on the Turtle Live pages); read-only on
 the team link at `/live/s/<token>/funds` (no editing, sync, settings or saving;
 the ledger can be browsed and snapshots loaded).
 
