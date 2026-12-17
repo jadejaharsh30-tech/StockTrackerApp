@@ -4,17 +4,20 @@
 {% include 'live/_theme.html' %}
 <div class="live-page">
 <style>
-    /* The three groups always show, each with its own colour, and a gap between them. */
-    table.lt tr.gap td { height: 18px; padding: 0; border: 0; background: none; }
-    table.lt tr.grp td { padding: 10px 8px 6px; border-bottom: 2px solid var(--g); }
-    table.lt tr.grp .gl { color: var(--g); }
-    table.lt tr.grp .gd { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: var(--g); margin-right: 8px; vertical-align: 1px; }
-    table.lt tr.grp .gn { display: inline-block; min-width: 20px; padding: 0 7px; margin-left: 8px; border-radius: 999px; text-align: center;
-                          font: 700 0.76rem Inter, sans-serif; color: var(--g); background: var(--gb); vertical-align: 2px; }
-    table.lt tr.g-go { --g: var(--ok); --gb: var(--ok-bg); }
-    table.lt tr.g-wait { --g: var(--warn); --gb: var(--warn-bg); }
-    table.lt tr.g-no { --g: var(--text-muted); --gb: var(--hover-bg); }
-    table.lt tr.none td { color: var(--text-muted); font-size: 0.84rem; padding: 10px 8px 12px 25px; }
+    /* Three groups, three cards: a coloured band on top of each, space between them, columns lined up. */
+    .lv-groups table.lt { table-layout: fixed; min-width: 1060px; margin-bottom: 20px; }
+    .lv-groups table.lt:last-child { margin-bottom: 0; }
+    .lv-groups table.lt td:first-child { overflow: hidden; text-overflow: ellipsis; }
+    .lv-groups tr.band th { background: var(--gb); color: var(--g); padding: 12px 14px 10px; border-bottom: 1px solid var(--border-color);
+                            box-shadow: inset 0 4px 0 var(--g);
+                            font: 700 1.08rem Newsreader, Georgia, serif; text-align: left; }
+    .lv-groups .gd { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: var(--g); margin-right: 9px; vertical-align: 1px; }
+    .lv-groups .gn { display: inline-block; min-width: 22px; padding: 0 8px; margin-left: 9px; border-radius: 999px; text-align: center;
+                     font: 700 0.78rem/1.6 Inter, sans-serif; color: #fff; background: var(--g); vertical-align: 2px; }
+    .lv-groups .g-go { --g: var(--ok); --gb: var(--ok-bg); }
+    .lv-groups .g-wait { --g: var(--warn); --gb: var(--warn-bg); }
+    .lv-groups .g-no { --g: var(--text-muted); --gb: var(--hover-bg); }
+    .lv-groups tr.none td { color: var(--text-muted); font-size: 0.86rem; padding: 14px; }
 </style>
 {% if public %}
 <div class="public-bar"><span><b>Turtle Wealth</b></span><span>Read-only</span></div>
@@ -42,6 +45,8 @@
                     ['profit_ttm_ath', 'ATH TTM', 'TTM profit at or above the best financial year'],
                     ['profit_qtr_ath', 'ATH Qtr', "Latest quarter's profit at its all-time high"]];
     const score = r => CHECKS.filter(([k]) => r[k] === 'Y').length;
+    // Stock, Prev ATH, Close, vs ATH, the four checks, Score, Candle, Category (%, the same in every group's card)
+    const COL_WIDTHS = [31, 8, 8, 7.5, 6.5, 6.5, 6.5, 6.5, 5.5, 5.5, 8.5];
     // The group already says GO / Waiting / No entry, so the row only names the category.
     const signal = r => r.trigger === 'GO' ? ['sig-go', r.category]
         : r.category && r.category !== 'NO ENTRY' ? ['sig-wait', r.category] : ['sig-no', '—'];
@@ -96,12 +101,12 @@
         const showNames = all.length > 0 && all.every(r => r.name);
         const head = `<tr><th>Stock</th><th class="num">Prev ATH</th><th class="num">Close</th><th class="num">vs ATH</th>
             ${CHECKS.map(([, l, t]) => `<th class="mid" title="${esc(t)}">${l}</th>`).join('')}<th class="num">Score</th><th class="mid">Candle</th><th>Category</th></tr>`;
-        // Every group keeps its header, even when empty, so all three are always in view.
-        const body = groups(s).map(([title, rows, key], i) =>
-            (i ? '<tr class="gap"><td colspan="11"></td></tr>' : '')
-            + `<tr class="grp g-${key}"><td colspan="11"><span class="gd"></span><span class="gl">${esc(title)}</span><span class="gn">${rows.length}</span></td></tr>`
-            + (rows.length ? rows.map(r => rowHtml(r, showNames)).join('') : '<tr class="none"><td colspan="11">None right now</td></tr>')).join('');
-        box.innerHTML = `<table class="lt"><thead>${head}</thead><tbody>${body}</tbody></table>`;
+        // One card per group, always all three (an empty one says so), columns lined up across them.
+        const cols = '<colgroup>' + COL_WIDTHS.map(w => `<col style="width:${w}%">`).join('') + '</colgroup>';
+        box.innerHTML = '<div class="lv-groups">' + groups(s).map(([title, rows, key], i) => `<table class="lt g-${key}">${cols}<thead>
+            <tr class="band"><th colspan="11"><span class="gd"></span>${esc(title)}<span class="gn">${rows.length}</span></th></tr>
+            ${i === 0 ? head : ''}</thead><tbody>${rows.length ? rows.map(r => rowHtml(r, showNames)).join('')
+                : '<tr class="none"><td colspan="11">None right now</td></tr>'}</tbody></table>`).join('') + '</div>';
         before = Object.fromEntries(all.map(r => [r.symbol, r]));
     }
 

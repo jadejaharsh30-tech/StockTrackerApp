@@ -1221,8 +1221,9 @@ windows, data sources, why a stock waits) is in its tooltip, and explanations
 live only on How it works. Keep it that way when adding to these pages.
 - **Live ATH Scanner**: headline "3 GO now" / "No GO yet"; the band counts
   scanned / at ATH / GO / held. One table grouped GO now / Waiting / No entry
-  (**all three always shown**, an empty one with "None right now", each with its
-  own colour (green, yellow, grey) and a gap between them),
+  (**all three always shown**, an empty one with "None right now"; each group is
+  its own card with a coloured stripe and tinted header (green, yellow, grey),
+  space between the cards, and the columns lined up across them),
   with ✓ for each of the four checks (Closing, ATH RS, ATH TTM, ATH Qtr), Score
   x/4, candle and Category (FUND, PROP, FUND + PROP; the group says GO or
   waiting). **A stock our funds hold is shaded amber with an amber edge and its
