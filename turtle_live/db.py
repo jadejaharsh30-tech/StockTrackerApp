@@ -38,7 +38,8 @@ CREATE TABLE IF NOT EXISTS fno_symbols (
 -- The Nifty Total Market list (~750 stocks). Once uploaded, the Live ATH
 -- Scanner scans and shows only Profit Manager stocks on it (lists.py).
 CREATE TABLE IF NOT EXISTS tm_symbols (
-    symbol TEXT PRIMARY KEY
+    symbol   TEXT PRIMARY KEY,
+    industry TEXT                     -- NSE's "Industry" column, when the file has one
 );
 
 -- One row per uploaded list: when, from which file, how many entries.
@@ -215,6 +216,9 @@ def ensure_tables(conn=None):
                           ('score', 'REAL')):
             if col not in cols:
                 conn.execute(f'ALTER TABLE stock_cards ADD COLUMN {col} {kind}')
+        # tm_symbols started without the industry column.
+        if 'industry' not in {r[1] for r in conn.execute('PRAGMA table_info(tm_symbols)')}:
+            conn.execute('ALTER TABLE tm_symbols ADD COLUMN industry TEXT')
         conn.commit()
     finally:
         if own:

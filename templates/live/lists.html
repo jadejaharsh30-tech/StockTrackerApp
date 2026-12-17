@@ -139,10 +139,6 @@
         <div class="preview" id="tmPreview"></div>
 
         {% if tm %}
-        {% if tm_info.not_in_pm %}
-        <div class="legend">Not in Profit Manager, so not scanned ({{ tm_info.not_in_pm | length }}):
-            {{ tm_info.not_in_pm[:40] | join(', ') }}{% if tm_info.not_in_pm | length > 40 %}, …{% endif %}</div>
-        {% endif %}
         <details style="margin-top: 10px;">
             <summary>Show all {{ tm | length }} symbols</summary>
             <div style="margin-top: 6px;">{% for s in tm %}<span class="sym">{{ s }}</span>{% endfor %}</div>
@@ -266,18 +262,16 @@
         catch (e) { showPreview('tmPreview', '<b style="color:var(--danger-color)">Upload failed.</b>'); return; }
         if (!d) return;
         if (!d.success) { showPreview('tmPreview', `<b style="color:var(--danger-color)">${esc(d.error)}</b>`); return; }
-        pendingTm = { symbols: d.symbols, filename: d.filename };
-        const list = arr => arr.length ? `<div class="diff-list">${arr.map(esc).join(', ')}</div>` : '<i>none</i>';
+        pendingTm = { symbols: d.symbols, industries: d.industries, filename: d.filename };
         const read = [d.column === 'Symbol' ? `from the '${esc(d.header)}' column` : (d.header ? `row 1 '${esc(d.header)}' read as a header` : 'from column A')];
+        if (d.industry_count) read.push(`${d.industry_count} industries`);
         if (d.duplicates.length) read.push(`${d.duplicates.length} duplicates skipped`);
         if (d.invalid.length) read.push(`unreadable: ${d.invalid.slice(0, 5).map(esc).join(', ')}`);
         showPreview('tmPreview',
             `<b>${d.count} symbols</b> read (${read.join('; ')}).
              ${d.unusual_size ? `<div class="stale">The ${esc('{{ tm_name }}')} list has about 750 stocks: is this the right file?</div>` : ''}
-             <div style="margin-top:8px"><b>Live ATH Scanner if saved:</b> ${d.scanned} of your ${d.profit_manager} Profit Manager stocks scanned.</div>
-             <div style="margin-top:6px">On the list but not in Profit Manager, so not scanned (${d.not_in_profit_manager.length}):</div>${list(d.not_in_profit_manager)}
-             <div style="margin-top:6px">In Profit Manager but not on the list, so left out (${d.left_out.length}):</div>${list(d.left_out)}
-             ${d.had_list ? `<div style="margin-top:6px; color:var(--text-muted)">Against the current list: ${d.added.length} added${d.added.length ? ' (' + d.added.slice(0, 12).map(esc).join(', ') + (d.added.length > 12 ? ', …' : '') + ')' : ''}, ${d.removed.length} removed${d.removed.length ? ' (' + d.removed.slice(0, 12).map(esc).join(', ') + (d.removed.length > 12 ? ', …' : '') + ')' : ''}.</div>` : ''}
+             <div style="margin-top:8px"><b>Live ATH Scanner if saved:</b> ${d.scanned} scanned (on the list and in your Profit Manager).</div>
+             ${d.had_list ? `<div style="margin-top:6px; color:var(--text-muted)">Against the current list: ${d.added} added, ${d.removed} removed.</div>` : ''}
              <div class="actions">
                <button class="submit-btn" style="margin:0" onclick="applyTm()">Save list</button>
                <button class="edit-btn" onclick="cancelPreview('tmPreview')">Cancel</button>

@@ -184,15 +184,23 @@ def parse_fno_file(file_storage):
 
 def _symbol_cells(df):
     """
-    The cells of the symbol column: the column headed "Symbol" (or similar) in
-    the first five rows when there is one, else column A. Returns (cells, header).
+    The column headed "Symbol" (or similar) in the first five rows, when there
+    is one. Returns (symbol cells, header text, industry cells or None), or
+    (None, None, None) when there is no such header.
     """
     for i in range(min(5, df.shape[0])):
-        for j in range(df.shape[1]):
-            text = _cell_text(df.iat[i, j])
-            if re.sub(r'[^A-Z]', '', text.upper()) in _SYMBOL_HEADERS:
-                return df.iloc[i + 1:, j].tolist(), text
-    return None, None
+        row = [re.sub(r'[^A-Z]', '', _cell_text(df.iat[i, j]).upper()) for j in range(df.shape[1])]
+        for j, key in enumerate(row):
+            if key in _SYMBOL_HEADERS:
+                ind = row.index('INDUSTRY') if 'INDUSTRY' in row else None
+                return (df.iloc[i + 1:, j].tolist(), _cell_text(df.iat[i, j]),
+                        df.iloc[i + 1:, ind].tolist() if ind is not None else None)
+    return None, None, None
+
+
+def _clean_symbol(text):
+    sym = _cell_text(text).upper()
+    return sym[:-3] if sym.endswith('.NS') else sym
 
 
 def parse_tm_file(file_storage):
@@ -207,14 +215,22 @@ def parse_tm_file(file_storage):
             return None, 'Upload the list as .xlsx or .csv.'
     except Exception as e:
         return None, f'Could not read the file: {e}'
-    cells, header = _symbol_cells(df)
+    cells, header, ind_cells = _symbol_cells(df)
     if cells is not None:
         parsed = parse_symbol_column(cells, detect_header=False)
         parsed['header'] = header
         parsed['column'] = 'Symbol'
+        industries = {}
+        for sym, ind in zip(cells, ind_cells or []):
+            sym, ind = _clean_symbol(sym), _cell_text(ind)
+            if ind and ind.lower() != 'nan' and sym not in industries:
+                industries[sym] = ind[:80]
+        keep = set(parsed['symbols'])
+        parsed['industries'] = {k: v for k, v in industries.items() if k in keep}
     else:
         parsed = parse_symbol_column(_first_column(df))
         parsed['column'] = 'A'
+        parsed['industries'] = {}
     if not parsed['symbols']:
         return None, 'No symbols found (no "Symbol" column, and nothing usable in column A).'
     return parsed, None
@@ -323,6 +339,15 @@ def apply_fno_list(conn, symbols, filename=None):
     return changed
 
 
+def get_tm_industries(conn):
+    """{symbol: NSE industry} for the list's stocks that came with one."""
+    try:
+        return {r['symbol']: r['industry'] for r in conn.execute(
+            'SELECT symbol, industry FROM tm_symbols WHERE industry IS NOT NULL')}
+    except sqlite3.OperationalError:
+        return {}
+
+
 def get_tm_symbols(conn):
     """The Nifty Total Market list as a set; empty until one is uploaded."""
     try:
@@ -338,24 +363,25 @@ def preview_tm_change(conn, symbols, user_id):
         'SELECT DISTINCT symbol FROM profit_tracker WHERE user_id = ?', (user_id,))}
     current = get_tm_symbols(conn)
     lo, hi = TM_EXPECTED
+    # Counts only: the page doesn't name the stocks that differ.
     return {
         'count': len(wanted),
         'scanned': len(wanted & tracked),
-        'not_in_profit_manager': sorted(wanted - tracked),
-        'left_out': sorted(tracked - wanted),
         'profit_manager': len(tracked),
-        'added': sorted(wanted - current) if current else [],
-        'removed': sorted(current - wanted) if current else [],
+        'added': len(wanted - current) if current else 0,
+        'removed': len(current - wanted) if current else 0,
         'had_list': bool(current),
         'unusual_size': not lo <= len(wanted) <= hi,
     }
 
 
-def apply_tm_list(conn, symbols, filename=None):
-    """Replace the stored list."""
+def apply_tm_list(conn, symbols, filename=None, industries=None):
+    """Replace the stored list (with each stock's industry, when the file had them)."""
     ensure_tables(conn)
+    industries = industries or {}
     conn.execute('DELETE FROM tm_symbols')
-    conn.executemany('INSERT OR IGNORE INTO tm_symbols (symbol) VALUES (?)', [(s,) for s in symbols])
+    conn.executemany('INSERT OR IGNORE INTO tm_symbols (symbol, industry) VALUES (?, ?)',
+                     [(s, industries.get(s)) for s in symbols])
     _record_upload(conn, 'tm', filename, len(symbols))
     conn.commit()
 
@@ -423,8 +449,7 @@ def lists_page():
             'SELECT DISTINCT symbol FROM profit_tracker WHERE user_id = ?', (current_user.id,))}
     finally:
         conn.close()
-    tm_info = {'scanned': len(set(tm) & tracked), 'not_in_pm': sorted(set(tm) - tracked),
-               'left_out': len(tracked - set(tm)) if tm else 0}
+    tm_info = {'scanned': len(set(tm) & tracked)}
     return render_template('live/lists.html', active_page='live_lists', status=status,
                            holdings=holdings, funds=FUNDS, fno=fno, tm=tm, tm_info=tm_info,
                            tm_name=TM_NAME)
@@ -518,7 +543,9 @@ def tm_preview():
         conn.close()
     return jsonify({'success': True, 'symbols': parsed['symbols'], 'header': parsed['header'],
                     'column': parsed['column'], 'duplicates': parsed['duplicates'],
-                    'invalid': parsed['invalid'], 'filename': file.filename, **diff})
+                    'invalid': parsed['invalid'], 'filename': file.filename,
+                    'industries': parsed['industries'],
+                    'industry_count': len(set(parsed['industries'].values())), **diff})
 
 
 @bp.route('/lists/tm/apply', methods=['POST'])
@@ -528,9 +555,13 @@ def tm_apply():
     symbols = parse_symbol_column(data.get('symbols') or [], detect_header=False)['symbols']
     if not symbols:
         return jsonify({'success': False, 'error': 'No symbols to save.'})
+    raw = data.get('industries') if isinstance(data.get('industries'), dict) else {}
+    keep = set(symbols)
+    industries = {_clean_symbol(k): v.strip()[:80] for k, v in raw.items()
+                  if isinstance(v, str) and v.strip() and _clean_symbol(k) in keep}
     conn = get_db()
     try:
-        apply_tm_list(conn, symbols, data.get('filename'))
+        apply_tm_list(conn, symbols, data.get('filename'), industries)
     finally:
         conn.close()
     # The page drops stocks off the list at once; in market hours a fresh scan

@@ -900,11 +900,14 @@ Everything below was agreed with the user; record changes here.
   rows, so company names in column A are never read as symbols), or symbols in
   column A. Once uploaded, the Live ATH Scanner scans and shows only the Profit
   Manager stocks on it (§8.4). Nothing else reads it: the EOD scanner, Profit
-  Manager, baselines and the radar are unchanged. The preview says how many
-  Profit Manager stocks would be scanned, names the list stocks not in Profit
-  Manager (not scanned: no baseline) and the Profit Manager stocks left out, and
-  warns when the file isn't roughly 600–900 symbols. No reminder strip: the index
-  changes twice a year.
+  Manager, baselines and the radar are unchanged. The preview gives counts only
+  (how many would be scanned, and against the current list how many were added
+  and removed), never the names of the stocks that differ, by the user's choice,
+  and warns when the file isn't roughly 600–900 symbols. When the file has NSE's
+  "Industry" column, each stock's industry is stored with it
+  (`tm_symbols.industry`, `get_tm_industries()`; 22 industries in the December
+  2026 file); nothing displays it yet. No reminder strip: the index changes twice
+  a year.
 - All three: preview, then write on confirm. Page: `/live/lists`.
 
 ### 8.3 Category changes (Phase 1, done)
