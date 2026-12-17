@@ -895,7 +895,17 @@ Everything below was agreed with the user; record changes here.
   can't wipe one. `CASH`/`LIQUIDCASE` = cash (never rated); `*BEES`/`*ETF*` = ETF.
 - **F&O list:** single source of truth for Profit Manager's FNO/TM, enforced by
   database triggers (CLAUDE.md, Conventions). Monthly reminder strip after 30 days.
-- Both: preview, then write on confirm. Page: `/live/lists`.
+- **Nifty Total Market list** (`tm_symbols`, ~750 stocks): NSE's constituents
+  file as it comes (the "Symbol" column is found by its header in the first five
+  rows, so company names in column A are never read as symbols), or symbols in
+  column A. Once uploaded, the Live ATH Scanner scans and shows only the Profit
+  Manager stocks on it (§8.4). Nothing else reads it: the EOD scanner, Profit
+  Manager, baselines and the radar are unchanged. The preview says how many
+  Profit Manager stocks would be scanned, names the list stocks not in Profit
+  Manager (not scanned: no baseline) and the Profit Manager stocks left out, and
+  warns when the file isn't roughly 600–900 symbols. No reminder strip: the index
+  changes twice a year.
+- All three: preview, then write on confirm. Page: `/live/lists`.
 
 ### 8.3 Category changes (Phase 1, done)
 - `FUND + PROP` for a stock with profit at ATH that is also F&O: GO for both.
@@ -912,8 +922,13 @@ entirely (§4.9). (`/turtle-research` was only ever a redirect to the Turtle
 Dashboard, not a separate page; it now redirects here too.)
 
 **What a run does** (`engine.execute_run`). The universe is the owner's Profit
-Manager list (the Nifty Total Market 750). The run calls the EOD scanner's own
-functions, so the two cannot drift:
+Manager list, cut to the stocks on the uploaded Nifty Total Market list once
+there is one (§8.2), so "scanned" on the page is that count and its tooltip
+gives the list's size. `state()` filters the stored rows by the list again when
+reading, so a list uploaded after a run applies at once (saving one in market
+hours also starts a fresh run). A list with no Profit Manager stock on it fails
+the run with that reason. With no list, all of Profit Manager, as before. The
+run calls the EOD scanner's own functions, so the two cannot drift:
 `scanner_engine.detect_ath_hits` (Phase 2, latest daily high ≥ `previous_ath`),
 `analyse_hits` (Phase 3: green candle, close > ATH, RS against `^CRSLDX` with no
 fallback), and `annotate_profit_flags(criterion='D')` (Phase 4). `run_full_scan`

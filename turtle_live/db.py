@@ -35,9 +35,15 @@ CREATE TABLE IF NOT EXISTS fno_symbols (
     symbol TEXT PRIMARY KEY
 );
 
+-- The Nifty Total Market list (~750 stocks). Once uploaded, the Live ATH
+-- Scanner scans and shows only Profit Manager stocks on it (lists.py).
+CREATE TABLE IF NOT EXISTS tm_symbols (
+    symbol TEXT PRIMARY KEY
+);
+
 -- One row per uploaded list: when, from which file, how many entries.
 CREATE TABLE IF NOT EXISTS list_uploads (
-    list_name   TEXT PRIMARY KEY,     -- 'funds' | 'fno'
+    list_name   TEXT PRIMARY KEY,     -- 'funds' | 'fno' | 'tm'
     uploaded_at TEXT NOT NULL,
     filename    TEXT,
     item_count  INTEGER

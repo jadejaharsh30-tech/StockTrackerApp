@@ -101,6 +101,7 @@
         {% if scan.owner.user_id != current_user.id %}<button class="edit-btn" data-hold="owner">Use mine instead</button>{% endif %}{% else %}not set{% endif %}</div>
     <div style="font-size: 0.88rem; margin-top: 4px;">Fund holdings: {{ info.lists.funds.uploaded_at[:10] if info.lists.funds else 'not uploaded' }} ·
         F&amp;O list: {{ info.lists.fno.uploaded_at[:10] if info.lists.fno else 'not uploaded' }}{% if info.lists.fno_due %} <span class="held">(due)</span>{% endif %} ·
+        Total Market list: {{ info.lists.tm.uploaded_at[:10] if info.lists.tm else 'not uploaded' }} ·
         <a href="{{ lists_url }}">Upload lists</a></div>
 </div>
 

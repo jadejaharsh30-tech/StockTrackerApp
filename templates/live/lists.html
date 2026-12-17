@@ -38,7 +38,7 @@
 
 <h2 style="margin-bottom: 4px;">📋 Fund & F&O Lists</h2>
 <p style="color: var(--text-muted); margin-top: 0; max-width: 820px;">
-    The two lists the Live ATH Scanner and Exit Radar read. Each upload is previewed first and
+    The lists the Live ATH Scanner and Exit Radar read. Each upload is previewed first and
     only saved when you confirm. Row 1 can be a header or a stock: it's detected either way.
 </p>
 
@@ -111,6 +111,41 @@
         <details style="margin-top: 10px;">
             <summary>Show all {{ fno | length }} F&O symbols</summary>
             <div style="margin-top: 6px;">{% for s in fno %}<span class="sym">{{ s }}</span>{% endfor %}</div>
+        </details>
+        {% endif %}
+    </div>
+
+    <!-- ======================= NIFTY TOTAL MARKET ======================= -->
+    <div class="list-card">
+        <h3>{{ tm_name }}</h3>
+        <div class="list-meta">
+            {% if status.tm %}
+            Last uploaded <b>{{ status.tm.uploaded_at[:16] }}</b>
+            ({{ status.tm.age_days }} day{{ '' if status.tm.age_days == 1 else 's' }} ago)
+            · <b>{{ tm | length }}</b> symbols · <b>{{ tm_info.scanned }}</b> in Profit Manager, scanned live
+            {% else %}
+            Not uploaded: the Live ATH Scanner scans all of Profit Manager.
+            {% endif %}
+        </div>
+        <div style="font-size: 0.85rem; color: var(--text-muted);">
+            NSE's constituents file as it comes (the "Symbol" column is found by its header), or symbols
+            in column A. Once uploaded, the Live ATH Scanner scans and shows only the Profit Manager
+            stocks on this list. Nothing else changes.
+        </div>
+        <div class="upload-row">
+            <input type="file" id="tmFile" accept=".xlsx,.xlsm,.xls,.csv">
+            <button class="edit-btn" onclick="previewTm()">Read file</button>
+        </div>
+        <div class="preview" id="tmPreview"></div>
+
+        {% if tm %}
+        {% if tm_info.not_in_pm %}
+        <div class="legend">Not in Profit Manager, so not scanned ({{ tm_info.not_in_pm | length }}):
+            {{ tm_info.not_in_pm[:40] | join(', ') }}{% if tm_info.not_in_pm | length > 40 %}, …{% endif %}</div>
+        {% endif %}
+        <details style="margin-top: 10px;">
+            <summary>Show all {{ tm | length }} symbols</summary>
+            <div style="margin-top: 6px;">{% for s in tm %}<span class="sym">{{ s }}</span>{% endfor %}</div>
         </details>
         {% endif %}
     </div>
@@ -216,6 +251,43 @@
         const res = await fetch('{{ url_for("live.fno_apply") }}', {
             method: 'POST', headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(pendingFno)
+        });
+        const d = await res.json();
+        if (!d.success) { alert(d.error || 'Save failed.'); return; }
+        location.reload();
+    }
+
+    // ---------------- Nifty Total Market list ----------------
+    let pendingTm = null;
+    async function previewTm() {
+        showPreview('tmPreview', 'Reading file...');
+        let d;
+        try { d = await postFile('{{ url_for("live.tm_preview") }}', 'tmFile'); }
+        catch (e) { showPreview('tmPreview', '<b style="color:var(--danger-color)">Upload failed.</b>'); return; }
+        if (!d) return;
+        if (!d.success) { showPreview('tmPreview', `<b style="color:var(--danger-color)">${esc(d.error)}</b>`); return; }
+        pendingTm = { symbols: d.symbols, filename: d.filename };
+        const list = arr => arr.length ? `<div class="diff-list">${arr.map(esc).join(', ')}</div>` : '<i>none</i>';
+        const read = [d.column === 'Symbol' ? `from the '${esc(d.header)}' column` : (d.header ? `row 1 '${esc(d.header)}' read as a header` : 'from column A')];
+        if (d.duplicates.length) read.push(`${d.duplicates.length} duplicates skipped`);
+        if (d.invalid.length) read.push(`unreadable: ${d.invalid.slice(0, 5).map(esc).join(', ')}`);
+        showPreview('tmPreview',
+            `<b>${d.count} symbols</b> read (${read.join('; ')}).
+             ${d.unusual_size ? `<div class="stale">The ${esc('{{ tm_name }}')} list has about 750 stocks: is this the right file?</div>` : ''}
+             <div style="margin-top:8px"><b>Live ATH Scanner if saved:</b> ${d.scanned} of your ${d.profit_manager} Profit Manager stocks scanned.</div>
+             <div style="margin-top:6px">On the list but not in Profit Manager, so not scanned (${d.not_in_profit_manager.length}):</div>${list(d.not_in_profit_manager)}
+             <div style="margin-top:6px">In Profit Manager but not on the list, so left out (${d.left_out.length}):</div>${list(d.left_out)}
+             ${d.had_list ? `<div style="margin-top:6px; color:var(--text-muted)">Against the current list: ${d.added.length} added${d.added.length ? ' (' + d.added.slice(0, 12).map(esc).join(', ') + (d.added.length > 12 ? ', …' : '') + ')' : ''}, ${d.removed.length} removed${d.removed.length ? ' (' + d.removed.slice(0, 12).map(esc).join(', ') + (d.removed.length > 12 ? ', …' : '') + ')' : ''}.</div>` : ''}
+             <div class="actions">
+               <button class="submit-btn" style="margin:0" onclick="applyTm()">Save list</button>
+               <button class="edit-btn" onclick="cancelPreview('tmPreview')">Cancel</button>
+             </div>`);
+    }
+
+    async function applyTm() {
+        if (!pendingTm) return;
+        const res = await fetch('{{ url_for("live.tm_apply") }}', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(pendingTm)
         });
         const d = await res.json();
         if (!d.success) { alert(d.error || 'Save failed.'); return; }

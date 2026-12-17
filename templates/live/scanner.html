@@ -185,7 +185,8 @@
         document.getElementById('dateline').innerHTML = pills + `<span>${when}${next}</span>`;
         document.getElementById('headline').textContent = headline(s);
         const c = s.counts, v = x => run ? x : '–';
-        document.getElementById('nums').innerHTML = `<div><b>${v(run && run.universe_size)}</b>scanned</div><div><b>${v(c.hits)}</b>at ATH</div>
+        const scanTip = s.scan_list ? `Profit Manager stocks on the ${s.scan_list.name} list (${s.scan_list.size} stocks)` : 'Profit Manager stocks';
+        document.getElementById('nums').innerHTML = `<div title="${esc(scanTip)}"><b>${v(run && run.universe_size)}</b>scanned</div><div><b>${v(c.hits)}</b>at ATH</div>
             <div class="ac"><b>${v(c.go)}</b>GO</div><div><b>${v(c.held)}</b>held</div>`;
         const p = s.problem;
         document.getElementById('problem').innerHTML = !p ? '' : p.status === 'no_data'

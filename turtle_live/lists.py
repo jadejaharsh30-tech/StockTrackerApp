@@ -1,6 +1,6 @@
 """
-Fund holdings and the F&O list: the two uploaded lists the Live Scanner and
-Exit Radar read.
+Fund holdings, the F&O list and the Nifty Total Market list: the uploaded lists
+the Live Scanner and Exit Radar read.
 
 Fund holdings: one workbook, one sheet per fund (WM, GM, PM), symbols in
 column A. Each upload replaces the previous holdings wholesale.
@@ -9,12 +9,19 @@ F&O list: one sheet, symbols in column A. It is the single source of truth for
 Profit Manager's FNO/TM value, which decides the PROP category everywhere. See
 db.TRIGGERS for how that is enforced.
 
-Both uploads are two-step: the file is parsed and previewed, and nothing is
+Nifty Total Market list (~750 stocks): NSE's constituents file as it comes
+(the "Symbol" column is found by its header) or symbols in column A. Once
+uploaded, the Live ATH Scanner scans only the Profit Manager stocks on it and
+shows only those; nothing else in the app reads it. No list: all of Profit
+Manager, as before.
+
+Every upload is two-step: the file is parsed and previewed, and nothing is
 written until the user confirms. The parsed list goes back to the browser and is
 posted again on confirm, so an abandoned preview leaves no state behind.
 """
 import math
 import re
+import sqlite3
 from datetime import datetime
 
 import pandas as pd
@@ -45,6 +52,11 @@ _HEADER_WORDS = {'STOCK', 'STOCKS', 'SYMBOL', 'SYMBOLS', 'TICKER', 'TICKERS',
 _CASH_LIKE = {'CASH', 'LIQUIDCASE', 'LIQUIDBEES', 'LIQUIDETF', 'LIQUIDIETF', 'LIQUID'}
 
 _SYMBOL_RE = re.compile(r'^[A-Z0-9][A-Z0-9&\-_]*$')
+
+# A header cell naming the symbol column (NSE's index files put it in column C).
+_SYMBOL_HEADERS = {'SYMBOL', 'SYMBOLS', 'NSESYMBOL', 'NSECODE', 'TICKER', 'TICKERS'}
+TM_NAME = 'Nifty Total Market'
+TM_EXPECTED = (600, 900)          # outside this, the preview asks whether it's the right file
 
 FNO_REMINDER_DAYS = 30
 
@@ -170,6 +182,44 @@ def parse_fno_file(file_storage):
     return parsed, None
 
 
+def _symbol_cells(df):
+    """
+    The cells of the symbol column: the column headed "Symbol" (or similar) in
+    the first five rows when there is one, else column A. Returns (cells, header).
+    """
+    for i in range(min(5, df.shape[0])):
+        for j in range(df.shape[1]):
+            text = _cell_text(df.iat[i, j])
+            if re.sub(r'[^A-Z]', '', text.upper()) in _SYMBOL_HEADERS:
+                return df.iloc[i + 1:, j].tolist(), text
+    return None, None
+
+
+def parse_tm_file(file_storage):
+    """Read the Nifty Total Market list (first sheet, or a CSV). Returns (parsed, error)."""
+    name = (file_storage.filename or '').lower()
+    try:
+        if name.endswith('.csv'):
+            df = pd.read_csv(file_storage, header=None, dtype=str, encoding_errors='replace')
+        elif name.endswith(('.xlsx', '.xlsm', '.xls')):
+            df = pd.read_excel(file_storage, sheet_name=0, header=None, dtype=str)
+        else:
+            return None, 'Upload the list as .xlsx or .csv.'
+    except Exception as e:
+        return None, f'Could not read the file: {e}'
+    cells, header = _symbol_cells(df)
+    if cells is not None:
+        parsed = parse_symbol_column(cells, detect_header=False)
+        parsed['header'] = header
+        parsed['column'] = 'Symbol'
+    else:
+        parsed = parse_symbol_column(_first_column(df))
+        parsed['column'] = 'A'
+    if not parsed['symbols']:
+        return None, 'No symbols found (no "Symbol" column, and nothing usable in column A).'
+    return parsed, None
+
+
 # ---------------------------------------------------------------- storage
 
 def _now():
@@ -273,6 +323,43 @@ def apply_fno_list(conn, symbols, filename=None):
     return changed
 
 
+def get_tm_symbols(conn):
+    """The Nifty Total Market list as a set; empty until one is uploaded."""
+    try:
+        return {r['symbol'] for r in conn.execute('SELECT symbol FROM tm_symbols')}
+    except sqlite3.OperationalError:
+        return set()
+
+
+def preview_tm_change(conn, symbols, user_id):
+    """What this list would do to the Live ATH Scanner's universe."""
+    wanted = set(symbols)
+    tracked = {r['symbol'] for r in conn.execute(
+        'SELECT DISTINCT symbol FROM profit_tracker WHERE user_id = ?', (user_id,))}
+    current = get_tm_symbols(conn)
+    lo, hi = TM_EXPECTED
+    return {
+        'count': len(wanted),
+        'scanned': len(wanted & tracked),
+        'not_in_profit_manager': sorted(wanted - tracked),
+        'left_out': sorted(tracked - wanted),
+        'profit_manager': len(tracked),
+        'added': sorted(wanted - current) if current else [],
+        'removed': sorted(current - wanted) if current else [],
+        'had_list': bool(current),
+        'unusual_size': not lo <= len(wanted) <= hi,
+    }
+
+
+def apply_tm_list(conn, symbols, filename=None):
+    """Replace the stored list."""
+    ensure_tables(conn)
+    conn.execute('DELETE FROM tm_symbols')
+    conn.executemany('INSERT OR IGNORE INTO tm_symbols (symbol) VALUES (?)', [(s,) for s in symbols])
+    _record_upload(conn, 'tm', filename, len(symbols))
+    conn.commit()
+
+
 # ---------------------------------------------------------------- status
 
 def _age_days(stamp):
@@ -289,7 +376,7 @@ def list_status(conn):
         r['age_days'] = _age_days(r.get('uploaded_at'))
     fno = rows.get('fno')
     fno_due = fno is None or (fno['age_days'] is not None and fno['age_days'] >= FNO_REMINDER_DAYS)
-    return {'funds': rows.get('funds'), 'fno': fno, 'fno_due': fno_due,
+    return {'funds': rows.get('funds'), 'fno': fno, 'fno_due': fno_due, 'tm': rows.get('tm'),
             'reminder_days': FNO_REMINDER_DAYS}
 
 
@@ -331,10 +418,16 @@ def lists_page():
         status = list_status(conn)
         holdings = get_fund_holdings(conn)
         fno = sorted(get_fno_symbols(conn))
+        tm = sorted(get_tm_symbols(conn))
+        tracked = {r['symbol'] for r in conn.execute(
+            'SELECT DISTINCT symbol FROM profit_tracker WHERE user_id = ?', (current_user.id,))}
     finally:
         conn.close()
+    tm_info = {'scanned': len(set(tm) & tracked), 'not_in_pm': sorted(set(tm) - tracked),
+               'left_out': len(tracked - set(tm)) if tm else 0}
     return render_template('live/lists.html', active_page='live_lists', status=status,
-                           holdings=holdings, funds=FUNDS, fno=fno)
+                           holdings=holdings, funds=FUNDS, fno=fno, tm=tm, tm_info=tm_info,
+                           tm_name=TM_NAME)
 
 
 @bp.route('/lists/funds/preview', methods=['POST'])
@@ -406,3 +499,43 @@ def fno_apply():
     finally:
         conn.close()
     return jsonify({'success': True, 'saved': len(symbols), 'changed': changed})
+
+
+@bp.route('/lists/tm/preview', methods=['POST'])
+@login_required
+def tm_preview():
+    file = request.files.get('file')
+    if not file or not file.filename:
+        return jsonify({'success': False, 'error': 'Choose a file first.'})
+    parsed, error = parse_tm_file(file)
+    if error:
+        return jsonify({'success': False, 'error': error})
+    conn = get_db()
+    try:
+        ensure_tables(conn)
+        diff = preview_tm_change(conn, parsed['symbols'], current_user.id)
+    finally:
+        conn.close()
+    return jsonify({'success': True, 'symbols': parsed['symbols'], 'header': parsed['header'],
+                    'column': parsed['column'], 'duplicates': parsed['duplicates'],
+                    'invalid': parsed['invalid'], 'filename': file.filename, **diff})
+
+
+@bp.route('/lists/tm/apply', methods=['POST'])
+@login_required
+def tm_apply():
+    data = request.get_json(silent=True) or {}
+    symbols = parse_symbol_column(data.get('symbols') or [], detect_header=False)['symbols']
+    if not symbols:
+        return jsonify({'success': False, 'error': 'No symbols to save.'})
+    conn = get_db()
+    try:
+        apply_tm_list(conn, symbols, data.get('filename'))
+    finally:
+        conn.close()
+    # The page drops stocks off the list at once; in market hours a fresh scan
+    # also brings the "scanned" count in line.
+    from . import clock, engine
+    if clock.in_scan_window(clock.now_ist()):
+        engine.try_start('lists', force=True)
+    return jsonify({'success': True, 'saved': len(symbols)})

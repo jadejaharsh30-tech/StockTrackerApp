@@ -37,7 +37,7 @@ from trade_rules import TRACKED_CATEGORIES, final_trigger, get_investment_catego
 
 from . import clock
 from .db import db_path, get_db
-from .lists import holdings_by_symbol
+from .lists import TM_NAME, get_tm_symbols, holdings_by_symbol
 from .settings import get_json, get_setting, owner_info, owner_user_id
 
 logger = logging.getLogger(__name__)
@@ -241,12 +241,20 @@ def execute_run(run_id):
         conn = get_db()
         try:
             owner = owner_user_id(conn)
+            tm = get_tm_symbols(conn)
         finally:
             conn.close()
         tickers = get_profit_tracker_tickers(owner) if owner is not None else []
         if not tickers:
             _fail(run_id, 'No Profit Manager list to scan.')
             return
+        # Once the Nifty Total Market list is uploaded, only the Profit Manager
+        # stocks on it are scanned (and counted as scanned).
+        if tm:
+            tickers = [t for t in tickers if t in tm]
+            if not tickers:
+                _fail(run_id, f'None of the Profit Manager stocks are on the {TM_NAME} list.')
+                return
 
         today = clock.now_ist().date()
         ath_map = get_current_ath_map()
@@ -413,6 +421,10 @@ def state(public=False):
         if done:
             rows = [json.loads(r['data']) for r in conn.execute(
                 'SELECT data FROM live_results WHERE run_id = ?', (done['id'],))]
+        # A list uploaded after this run applies at once: stocks off it drop out.
+        tm = get_tm_symbols(conn)
+        if tm:
+            rows = [r for r in rows if r['symbol'] in tm]
         owner = owner_user_id(conn)
         tracker = {}
         if owner is not None:
@@ -452,6 +464,7 @@ def state(public=False):
             'problem': problem,
             'next_run': {'at': clock.fmt(nxt), 'today': nxt.date() == now.date()},
             'sections': sections,
+            'scan_list': {'name': TM_NAME, 'size': len(tm)} if tm else None,
             'counts': {
                 'hits': len(rows),
                 'go_fund': len(sections['go_fund']),
