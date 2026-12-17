@@ -1220,7 +1220,9 @@ request**: labels are one or two words, the detail behind a number (dates,
 windows, data sources, why a stock waits) is in its tooltip, and explanations
 live only on How it works. Keep it that way when adding to these pages.
 - **Live ATH Scanner**: headline "3 GO now" / "No GO yet"; the band counts
-  scanned / at ATH / GO / held. One table grouped GO now / Waiting / No entry,
+  scanned / at ATH / GO / held. One table grouped GO now / Waiting / No entry
+  (**all three always shown**, an empty one with "None right now", each with its
+  own colour (green, yellow, grey) and a gap between them),
   with ✓ for each of the four checks (Closing, ATH RS, ATH TTM, ATH Qtr), Score
   x/4, candle and Category (FUND, PROP, FUND + PROP; the group says GO or
   waiting). **A stock our funds hold is shaded amber with an amber edge and its
@@ -1228,7 +1230,8 @@ live only on How it works. Keep it that way when adding to these pages.
 - **Exit Radar**: the band has a fund switcher (WM/GM/PM, flag count in an amber
   dot) and the headline "1 flagged" / "None flagged"; flagged holdings are cards
   (health bar, ✓/✗ chips, Supertrend, swing low, quarter profit and RS), all
-  others one table. Cash is listed at the end.
+  others one table, which names any check that is down (e.g. "✗ Supertrend")
+  beside the health bar. Cash is listed at the end.
 - **Company names** are shown only when every row has one (on the radar, every
   holding across all three funds), otherwise symbols only; never on a phone.
 - **No rating words** (Buy, Hold, Sell...) anywhere; the 4-pillar score is a number.
@@ -1276,8 +1279,14 @@ ledger imports unchanged and our export loads back into it.
   `https://docs.google.com/spreadsheets/...` accepted) and `fund_review_auto`
   (the job's record).
 
-**Google Sheets.** The server fetches each fund's "Publish to web" CSV link
-(no CORS proxy any more: corsproxy.io used to see the data). `parse_rows()` is a
+**Google Sheets.** Settings takes each fund's ordinary sheet link (the address
+bar while on the fund's tab, …/d/<id>/edit#gid=<tab>; the sheet shared as
+"Anyone with the link: Viewer") or a File → Share → Publish to web link;
+`sheet_csv_url()` stores either as its CSV address (`…/export?format=csv&gid=`
+or `…/pub?…&output=csv`). The server fetches it (no CORS proxy any more:
+corsproxy.io used to see the data); a sign-in page instead of CSV is reported
+with how to share the sheet. CSV or Excel files can also be uploaded per fund
+from Settings (the original's "Manual Excel Overrides"). `parse_rows()` is a
 line-for-line port of the original's `populateSlideFromExcel()` plus its
 on-screen re-rounding (`formatToOneDecimal`), quirks included: the first column
 whose header matches wins, a bare fraction under 1 is a percentage, unknown
@@ -1307,6 +1316,14 @@ then replaces it in place. Load shows a snapshot on the slides under a banner
 Deleting the loaded snapshot keeps its data on screen to correct and re-save.
 Import adds the old page's JSON (the most recently saved of a duplicated date
 and kind wins; snapshots already here are kept); Export downloads it.
+
+**Export HTML** (kept at the user's request): downloads the page as one
+standalone file, like the old page's export: the slides as they were on screen
+(live or a loaded snapshot, unsaved edits included) and every snapshot in full
+baked in, so it opens offline from the file alone, with tabs, Trends, loading
+snapshots and PDF. It is view-only and contains no app links, token or sheet
+links (`fund_review.export_state`, POST `/live/funds/api/export-html`, the
+template's `standalone` mode).
 
 **Automatic** (§8.7): weekdays from 16:00 IST the sheets are synced once; on
 Fridays a Weekly snapshot, on the month's last weekday a Monthly one, dated that

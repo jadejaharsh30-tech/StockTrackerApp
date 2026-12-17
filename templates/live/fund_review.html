@@ -9,6 +9,9 @@
   dated, backdatable Weekly/Monthly snapshots that the app also saves on its
   own. Standalone on purpose (no base.html), so the look stays exactly theirs.
   `public` is the team's read-only link: no editing, sync, settings or saving.
+  `standalone` is the file Export HTML downloads: read-only like `public`, with
+  the slides as they were on screen and every snapshot baked in, so it opens
+  offline from the file alone, as the old page's exported HTML did.
 #}
 {%- macro fund_slide(code, active) %}
     <div id="{{ code }}-slide" class="slide-wrapper{{ ' active' if active }}">
@@ -550,7 +553,7 @@
                 {% if not public %}<button class="btn btn-edit" id="toggleEditBtn" onclick="toggleEditMode()">✏️ Edit Mode</button>{% endif %}
                 <span class="status-line" id="statusLine"></span>
                 <span class="view-banner" id="viewBanner"><span id="viewLabel"></span><span class="unsaved" id="viewDirty"></span>
-                    <button class="btn btn-outline" onclick="backToLive()">Back to live</button></span>
+                    <button class="btn btn-outline" onclick="backToLive()">{{ 'Back' if standalone else 'Back to live' }}</button></span>
             </div>
 
             <div class="controls-right">
@@ -560,7 +563,8 @@
                 {% endif %}
                 <button class="btn btn-ledger" onclick="openModal('ledgerModal')">📓 Ledger</button>
                 <button class="btn btn-pdf" id="exportPdfBtn" onclick="exportPDF()">📄 Export PDF</button>
-                <a class="btn btn-outline" href="{{ boot.home }}" title="Turtle Live">⚡ Live</a>
+                {% if not public %}<button class="btn btn-export" id="saveBtn" onclick="saveHTML()">💾 Export HTML</button>{% endif %}
+                {% if not standalone %}<a class="btn btn-outline" href="{{ boot.home }}" title="Turtle Live">⚡ Live</a>{% endif %}
             </div>
         </div>
     </div>
@@ -576,18 +580,18 @@
                 <button class="close-btn" onclick="closeModal('settingsModal')">✖</button>
             </div>
             <div>
-                <p style="font-size: 13px; color: var(--text-secondary); margin-bottom: 15px;">Paste your "Publish to Web" CSV links here. They sync every weekday after the close.</p>
+                <p style="font-size: 13px; color: var(--text-secondary); margin-bottom: 15px;">Paste each fund's Google Sheet link: open the fund's tab and copy the address bar (share the sheet as "Anyone with the link: Viewer"), or use a "Publish to web" CSV link. They sync every weekday after the close.</p>
                 <div class="input-group">
                     <label>Wealth Mantra (WM) URL</label>
-                    <input type="url" id="wmUrlInput" placeholder="https://docs.google.com/spreadsheets/.../pub?output=csv">
+                    <input type="url" id="wmUrlInput" placeholder="https://docs.google.com/spreadsheets/d/…/edit#gid=…">
                 </div>
                 <div class="input-group" style="margin-top: 15px;">
                     <label>Growth Mantra (GM) URL</label>
-                    <input type="url" id="gmUrlInput" placeholder="https://docs.google.com/spreadsheets/.../pub?output=csv">
+                    <input type="url" id="gmUrlInput" placeholder="https://docs.google.com/spreadsheets/d/…/edit#gid=…">
                 </div>
                 <div class="input-group" style="margin-top: 15px;">
                     <label>Profit Mantra (PM) URL</label>
-                    <input type="url" id="pmUrlInput" placeholder="https://docs.google.com/spreadsheets/.../pub?output=csv">
+                    <input type="url" id="pmUrlInput" placeholder="https://docs.google.com/spreadsheets/d/…/edit#gid=…">
                 </div>
                 <button class="btn btn-save" style="margin-top: 20px; width: 100%;" onclick="saveSettings()">💾 Save URLs</button>
             </div>
@@ -1520,6 +1524,11 @@
             }
             banner.classList.remove('active');
             status.style.display = '';
+            if (FR.standalone) {
+                status.innerHTML = `<span class="status-dot"></span>Exported ${esc(fmtStamp(FR.exported_at))}${FR.view ? ' · 📓 ' + esc(FR.view) : ''}`;
+                status.title = 'A copy saved from the app';
+                return;
+            }
             const sync = FR.sync || {};
             const failed = FUNDS.filter(f => sync[f] && sync[f].error);
             const times = FUNDS.map(f => sync[f] && sync[f].synced_at).filter(Boolean).sort();
@@ -1702,9 +1711,12 @@
 
         async function loadSnapshot(id) {
             if (!leaveView()) return;
-            const r = await api('GET', snapUrl(id));
-            if (!r.ok) { showToast('error', 'Could not load the snapshot', r.data.error || 'Try again.'); return; }
-            const snap = r.data;
+            let snap = FR.full && FR.full[String(id)];      // an exported file carries every snapshot
+            if (!snap) {
+                const r = await api('GET', snapUrl(id));
+                if (!r.ok) { showToast('error', 'Could not load the snapshot', r.data.error || 'Try again.'); return; }
+                snap = r.data;
+            }
             FUNDS.forEach(f => loadFundState(THEME[f], snap[f]));
             FUNDS.forEach(f => base[f] = extractFundState(THEME[f]));
             viewing = { id: snap.id, date: snap.date, type: snap.type };
@@ -1726,6 +1738,33 @@
             if (viewing && viewing.id === id) { viewing = { id: null, date: viewing.date, type: viewing.type }; dirty = true; renderBanner(); }
             renderLedger();
             if (trendsActive()) renderTrends();
+        }
+
+        // Export HTML: what is on screen (live or a loaded snapshot, edits included) plus the whole
+        // ledger, as one file that opens on its own: tabs, Trends, loading snapshots, PDF.
+        async function saveHTML() {
+            if (isEditMode) toggleEditMode();
+            const btn = document.getElementById('saveBtn');
+            const original = btn.innerHTML;
+            btn.innerHTML = '⏳ EXPORTING...';
+            btn.disabled = true;
+            const body = { view: viewing ? `${viewing.type} · ${fmtDay(viewing.date)}` : null };
+            FUNDS.forEach(f => body[f] = extractFundState(THEME[f]));
+            try {
+                const res = await fetch(FR.api.export_html, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+                if (!res.ok || !(res.headers.get('content-type') || '').includes('text/html') || res.redirected) throw new Error('Export failed: reload the page and try again.');
+                const blob = await res.blob();
+                const a = document.createElement('a');
+                a.href = URL.createObjectURL(blob);
+                a.download = `TRM_PMS_Dashboard_${todayIso()}.html`;
+                document.body.appendChild(a);
+                a.click();
+                document.body.removeChild(a);
+            } catch (e) {
+                showToast('error', 'HTML not exported', e.message);
+            }
+            btn.innerHTML = original;
+            btn.disabled = false;
         }
 
         function exportLedger() {

@@ -3,6 +3,19 @@
 {% block content %}
 {% include 'live/_theme.html' %}
 <div class="live-page">
+<style>
+    /* The three groups always show, each with its own colour, and a gap between them. */
+    table.lt tr.gap td { height: 18px; padding: 0; border: 0; background: none; }
+    table.lt tr.grp td { padding: 10px 8px 6px; border-bottom: 2px solid var(--g); }
+    table.lt tr.grp .gl { color: var(--g); }
+    table.lt tr.grp .gd { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: var(--g); margin-right: 8px; vertical-align: 1px; }
+    table.lt tr.grp .gn { display: inline-block; min-width: 20px; padding: 0 7px; margin-left: 8px; border-radius: 999px; text-align: center;
+                          font: 700 0.76rem Inter, sans-serif; color: var(--g); background: var(--gb); vertical-align: 2px; }
+    table.lt tr.g-go { --g: var(--ok); --gb: var(--ok-bg); }
+    table.lt tr.g-wait { --g: var(--warn); --gb: var(--warn-bg); }
+    table.lt tr.g-no { --g: var(--text-muted); --gb: var(--hover-bg); }
+    table.lt tr.none td { color: var(--text-muted); font-size: 0.84rem; padding: 10px 8px 12px 25px; }
+</style>
 {% if public %}
 <div class="public-bar"><span><b>Turtle Wealth</b></span><span>Read-only</span></div>
 {% endif %}
@@ -38,7 +51,7 @@
         const go = [...(sec.go_fund || []), ...(sec.go_prop || [])].filter(r => !seen.has(r.symbol) && seen.add(r.symbol))
             .sort((a, b) => a.symbol.localeCompare(b.symbol));
         const byScore = rows => [...rows].sort((a, b) => (score(b) - score(a)) || a.symbol.localeCompare(b.symbol));
-        return [['GO now', go], ['Waiting', byScore(sec.at_ath || [])], ['No entry', byScore(sec.no_entry || [])]];
+        return [['GO now', go, 'go'], ['Waiting', byScore(sec.at_ath || []), 'wait'], ['No entry', byScore(sec.no_entry || []), 'no']];
     }
 
     function check(r, k, tip) {
@@ -83,10 +96,12 @@
         const showNames = all.length > 0 && all.every(r => r.name);
         const head = `<tr><th>Stock</th><th class="num">Prev ATH</th><th class="num">Close</th><th class="num">vs ATH</th>
             ${CHECKS.map(([, l, t]) => `<th class="mid" title="${esc(t)}">${l}</th>`).join('')}<th class="num">Score</th><th class="mid">Candle</th><th>Category</th></tr>`;
-        const body = groups(s).map(([title, rows]) => !rows.length ? '' :
-            `<tr class="grp"><td colspan="11">${esc(title)}<small>${rows.length}</small></td></tr>` + rows.map(r => rowHtml(r, showNames)).join('')).join('');
-        box.innerHTML = all.length ? `<table class="lt"><thead>${head}</thead><tbody>${body}</tbody></table>`
-            : '<div class="lv-empty">No ATH hits this session.</div>';
+        // Every group keeps its header, even when empty, so all three are always in view.
+        const body = groups(s).map(([title, rows, key], i) =>
+            (i ? '<tr class="gap"><td colspan="11"></td></tr>' : '')
+            + `<tr class="grp g-${key}"><td colspan="11"><span class="gd"></span><span class="gl">${esc(title)}</span><span class="gn">${rows.length}</span></td></tr>`
+            + (rows.length ? rows.map(r => rowHtml(r, showNames)).join('') : '<tr class="none"><td colspan="11">None right now</td></tr>')).join('');
+        box.innerHTML = `<table class="lt"><thead>${head}</thead><tbody>${body}</tbody></table>`;
         before = Object.fromEntries(all.map(r => [r.symbol, r]));
     }
 

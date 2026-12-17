@@ -22,6 +22,7 @@
     .kv > span { color: var(--text-muted); } .kv b { font-weight: 600; font-variant-numeric: tabular-nums; }
     .lv-card .chips { display: flex; gap: 4px; flex-wrap: wrap; margin-bottom: 6px; }
     .sc { font-weight: 800; font-size: 0.85rem; margin-left: 6px; }
+    .chip.down { margin-left: 8px; }
     .sc.s0 { color: var(--bad); } .sc.s1 { color: #c2410c; } .sc.s2 { color: var(--warn); } .sc.full { color: var(--ok); }
     .ed { cursor: pointer; } .ed:hover { outline: 1px dashed var(--border-color); outline-offset: 1px; }
     .rev { box-shadow: 0 0 0 2px #f59e0b; }
@@ -97,7 +98,9 @@
             <div class="kv">${kv.map(([k, v]) => `<span>${k}</span>${v}`).join('')}</div></div>`;
     }
     function row(r, showNames) {
-        return `<tr><td>${symHtml(r, showNames)}</td><td class="num">${num(r.close)}</td><td>${bar(r)}<span class="sc ${scCls(r)}">${r.total}/${r.max_total}</span></td>
+        // A holding that isn't flagged can still have one check down: name it.
+        const down = failed(r).map(k => `<span class="chip x down">✗ ${LABELS[k]}</span>`).join('');
+        return `<tr><td>${symHtml(r, showNames)}</td><td class="num">${num(r.close)}</td><td>${bar(r)}<span class="sc ${scCls(r)}">${r.total}/${r.max_total}</span>${down}</td>
             <td class="num${edit(r, 'supertrend')}">${num(r.supertrend)} <span class="${r.st_dir_eff === -1 ? 'up' : 'dn'}" title="${esc(stTip(r))}">${stArrow(r)}</span>${ovMark(r, 'supertrend')}</td>
             <td class="num${edit(r, 'swing_low')}">${num(r.swing_low_eff)}${ovMark(r, 'swing_low')}</td>
             <td class="num ${r.swing_pct >= 0 ? 'up' : 'dn'}">${signed(r.swing_pct)}</td>

@@ -44,6 +44,7 @@ import re
 import threading
 from datetime import date, datetime, time, timedelta
 from decimal import ROUND_HALF_UP, Decimal
+from urllib.parse import parse_qs, urlencode, urlsplit
 
 from . import clock
 from .db import get_db
@@ -375,7 +376,8 @@ def fetch_rows(url):
     text = resp.content.decode('utf-8-sig', errors='replace')
     head = text.strip()[:100].lower()
     if head.startswith('<!doctype html') or head.startswith('<html'):
-        raise SyncError('URL returned a Webpage, not a CSV.')
+        raise SyncError('URL returned a Webpage, not a CSV: share the sheet as "Anyone with the link: Viewer", '
+                        'or use File → Share → Publish to web → CSV.')
     rows = csv_rows(text)
     if len(rows) < 2:
         raise SyncError('Sheet is empty or has no data rows.')
@@ -389,13 +391,49 @@ def get_sheets(conn):
     return {f: urls.get(f) or '' for f in FUND_CODES}
 
 
+_SHEET_ID = re.compile(r'^[A-Za-z0-9_-]{10,200}$')
+
+
+def sheet_csv_url(url):
+    """
+    The CSV address of a Google Sheet link. Two kinds are taken:
+      - the ordinary link from the browser's address bar (…/d/<id>/edit#gid=<tab>),
+        turned into that tab's CSV export; it works once the sheet is shared as
+        "Anyone with the link: Viewer";
+      - a File → Share → Publish to web link (…/d/e/<id>/pub…), set to CSV.
+    Raises ValueError for anything else.
+    """
+    parts = urlsplit(url.strip())
+    segs = parts.path.split('/')
+    if parts.scheme != 'https' or parts.netloc != 'docs.google.com' or segs[1:3] != ['spreadsheets', 'd'] or len(segs) < 4:
+        raise ValueError('not a Google Sheets link')
+    query, frag = parse_qs(parts.query), parse_qs(parts.fragment)
+    gid = (query.get('gid') or frag.get('gid') or [''])[0]
+    if gid and not gid.isdigit():
+        raise ValueError('the tab number (gid) in the link is not valid')
+    if segs[3] == 'e':
+        if len(segs) < 5 or not _SHEET_ID.match(segs[4]):
+            raise ValueError('the published link is incomplete')
+        params = {'gid': gid} if gid else {}
+        if query.get('single'):
+            params['single'] = query['single'][0]
+        params['output'] = 'csv'
+        return f'{SHEET_PREFIX}d/e/{segs[4]}/pub?{urlencode(params)}'
+    if not _SHEET_ID.match(segs[3]):
+        raise ValueError('the sheet link is incomplete')
+    return f'{SHEET_PREFIX}d/{segs[3]}/export?format=csv&gid={gid or 0}'
+
+
 def set_sheets(conn, urls):
+    """Store the three links, each as its CSV address."""
     clean = {}
     for f in FUND_CODES:
         url = str((urls or {}).get(f) or '').strip()
-        if url and not url.startswith(SHEET_PREFIX):
-            raise ValueError(f'{f.upper()}: use the sheet\'s "Publish to web" CSV link '
-                             f'({SHEET_PREFIX}…/pub?output=csv).')
+        if url:
+            try:
+                url = sheet_csv_url(url)
+            except ValueError as e:
+                raise ValueError(f'{f.upper()}: {e}. Paste the Google Sheet\'s link (docs.google.com/spreadsheets/…).')
         clean[f] = url[:1000]
     set_json(conn, SHEETS_KEY, clean)
     return clean
@@ -834,6 +872,23 @@ def status(conn):
     return {'auto': auto, 'links': {f: bool(u) for f, u in get_sheets(conn).items()},
             'running': _sync_lock.locked(),
             'snapshots': conn.execute('SELECT COUNT(*) FROM fund_review_snapshots').fetchone()[0]}
+
+
+def export_state(states, view=None):
+    """
+    What Export HTML bakes into its file: the slides as they were on screen
+    (live or a loaded snapshot, unsaved edits included, as the old page's export
+    did) and the whole ledger in full, so the file works on its own, offline:
+    tabs, Trends and loading any snapshot. Nothing in it points back at the app.
+    """
+    out = page_state(public=True)
+    out['current'] = {f: clean_state(f, states.get(f)) if isinstance(states.get(f), dict) else None
+                      for f in FUND_CODES}
+    out['versions'] = {f: 0 for f in FUND_CODES}
+    out['full'] = {str(s['id']): get_snapshot(s['id']) for s in out['snapshots']}
+    out['exported_at'] = clock.fmt(clock.now_ist())
+    out['view'] = _text(view, 60) if view else None
+    return out
 
 
 def page_state(public=False):

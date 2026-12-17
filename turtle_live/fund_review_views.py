@@ -9,7 +9,7 @@ Routes for Fund Review (fund_review.py).
 The page is standalone (it keeps the look of the dashboard it replaces), so it
 gets its links back to the app from here.
 """
-from flask import abort, jsonify, render_template, request, url_for
+from flask import Response, abort, jsonify, render_template, request, url_for
 from flask_login import current_user, login_required
 
 from . import bp
@@ -32,6 +32,7 @@ def _boot(public, token=None):
             'snapshots': url_for('live.fund_api_snapshots'),
             'snapshot': url_for('live.fund_api_snapshot', snap_id=0),
             'export': url_for('live.fund_api_export'), 'import': url_for('live.fund_api_import'),
+            'export_html': url_for('live.fund_api_export_html'),
         }
         boot['home'] = url_for('live.scanner')
     return boot
@@ -172,6 +173,20 @@ def fund_api_export():
     from .clock import now_ist
     resp = jsonify(fr.export_ledger())
     resp.headers['Content-Disposition'] = f'attachment; filename=TRM_Ledger_Backup_{now_ist().date()}.json'
+    return resp
+
+
+@bp.route('/funds/api/export-html', methods=['POST'])
+@login_required
+def fund_api_export_html():
+    """Export HTML: the page as shown, with the ledger, as one file that opens on its own."""
+    from .clock import now_ist
+    body = _json()
+    boot = fr.export_state({f: body.get(f) for f in fr.FUND_CODES}, body.get('view'))
+    boot.update(public=True, standalone=True, names=dict(fr.FUNDS), api={}, home=None)
+    page = render_template('live/fund_review.html', public=True, standalone=True, boot=boot)
+    resp = Response(page, mimetype='text/html')
+    resp.headers['Content-Disposition'] = f'attachment; filename=TRM_PMS_Dashboard_{now_ist().date()}.html'
     return resp
 
 
