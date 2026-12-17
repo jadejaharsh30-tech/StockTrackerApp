@@ -123,6 +123,7 @@
             Last uploaded <b>{{ status.tm.uploaded_at[:16] }}</b>
             ({{ status.tm.age_days }} day{{ '' if status.tm.age_days == 1 else 's' }} ago)
             · <b>{{ tm | length }}</b> symbols · <b>{{ tm_info.scanned }}</b> in Profit Manager, scanned live
+            {% if tm_info.missing %}<div class="stale" style="margin-top: 4px;">⚠ {{ tm_info.missing }} on the list aren't in Profit Manager, so they can't be scanned.</div>{% endif %}
             {% else %}
             Not uploaded: the Live ATH Scanner scans all of Profit Manager.
             {% endif %}
@@ -271,6 +272,7 @@
             `<b>${d.count} symbols</b> read (${read.join('; ')}).
              ${d.unusual_size ? `<div class="stale">The ${esc('{{ tm_name }}')} list has about 750 stocks: is this the right file?</div>` : ''}
              <div style="margin-top:8px"><b>Live ATH Scanner if saved:</b> ${d.scanned} scanned (on the list and in your Profit Manager).</div>
+             ${d.missing ? `<div class="stale" style="margin-top:4px">⚠ ${d.missing} on the list aren't in your Profit Manager, so they can't be scanned.</div>` : ''}
              ${d.had_list ? `<div style="margin-top:6px; color:var(--text-muted)">Against the current list: ${d.added} added, ${d.removed} removed.</div>` : ''}
              <div class="actions">
                <button class="submit-btn" style="margin:0" onclick="applyTm()">Save list</button>

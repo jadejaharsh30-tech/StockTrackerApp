@@ -129,8 +129,9 @@
         const L = legs(c), yes = L.filter(v => v === 'Y').length;
         document.getElementById('badge').innerHTML = `<span class="st-badge ${yes === L.length ? '' : 'part'}" title="ATH checks passed">${yes}/${L.length}</span>`;
         const when = p.intraday ? `live ${(c.live_patched_at || c.built_at || '').slice(11, 16)}` : `close ${longDay(p.session)}`;
-        const basis = `Prices: Yahoo Finance, unadjusted.${c.profit ? ` Profit: Profit Manager's feed (${c.profit.quarters.length} quarters, ${c.profit.years.length} years).` : ''} Built ${stamp(c.built_at)} IST.`;
-        document.getElementById('dateline').innerHTML = `<span title="${esc(basis)}">${co.sector ? `${esc(co.sector)} · ` : ''}<b>${when}</b></span>
+        const industry = c.nse_industry || co.sector;
+        const basis = `${c.nse_industry ? 'Industry: NSE (Nifty Total Market list).' : co.sector ? 'Sector: Yahoo Finance.' : ''} Prices: Yahoo Finance, unadjusted.${c.profit ? ` Profit: Profit Manager's feed (${c.profit.quarters.length} quarters, ${c.profit.years.length} years).` : ''} Built ${stamp(c.built_at)} IST.`;
+        document.getElementById('dateline').innerHTML = `<span title="${esc(basis.trim())}">${industry ? `${esc(industry)} · ` : ''}<b>${when}</b></span>
             · <a href="https://www.tradingview.com/chart/?symbol=NSE:${encodeURIComponent(c.symbol)}" target="_blank" rel="noopener" style="color:#c7d2ea">TradingView ↗</a>`;
         document.getElementById('coname').textContent = co.name || '';
         const funds = (c.funds || []).map(f => `<span class="lv-fb ${esc(f)}" title="Held in ${esc(f)}">${esc(f)}</span>`).join('');

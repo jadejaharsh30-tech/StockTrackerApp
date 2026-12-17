@@ -901,13 +901,16 @@ Everything below was agreed with the user; record changes here.
   column A. Once uploaded, the Live ATH Scanner scans and shows only the Profit
   Manager stocks on it (§8.4). Nothing else reads it: the EOD scanner, Profit
   Manager, baselines and the radar are unchanged. The preview gives counts only
-  (how many would be scanned, and against the current list how many were added
-  and removed), never the names of the stocks that differ, by the user's choice,
-  and warns when the file isn't roughly 600–900 symbols. When the file has NSE's
-  "Industry" column, each stock's industry is stored with it
-  (`tm_symbols.industry`, `get_tm_industries()`; 22 industries in the December
-  2026 file); nothing displays it yet. No reminder strip: the index changes twice
-  a year.
+  (how many would be scanned, how many list stocks aren't in Profit Manager, and
+  against the current list how many were added and removed), never the names of
+  the stocks that differ, by the user's choice, and warns when the file isn't
+  roughly 600–900 symbols. **List stocks missing from Profit Manager are flagged
+  (⚠ with a count) on the Lists card, in the preview and in the scanner's band
+  (logged in only)**: they have no previous ATH, so they can't be scanned. When
+  the file has NSE's "Industry" column, each stock's industry is stored with it
+  (`tm_symbols.industry`; 22 industries in the December 2026 file). It feeds the
+  scanner's hits-by-industry line and Stock Detail (§8.4, §8.6). No reminder
+  strip: the index changes twice a year.
 - All three: preview, then write on confirm. Page: `/live/lists`.
 
 ### 8.3 Category changes (Phase 1, done)
@@ -930,7 +933,12 @@ there is one (§8.2), so "scanned" on the page is that count and its tooltip
 gives the list's size. `state()` filters the stored rows by the list again when
 reading, so a list uploaded after a run applies at once (saving one in market
 hours also starts a fresh run). A list with no Profit Manager stock on it fails
-the run with that reason. With no list, all of Profit Manager, as before. The
+the run with that reason. Skipping the off-list stocks up front gives the same
+verdicts as scanning them and discarding them afterwards: each stock is judged
+on its own prices, baseline and RS against the Nifty 500 (the scratch test
+compares the two). Under the counts, one line gives today's hits by NSE
+industry, biggest first (`state()['industries']`; the first 8, the rest in a
+tooltip), and each row carries its `industry`. With no list, all of Profit Manager, as before. The
 run calls the EOD scanner's own functions, so the two cannot drift:
 `scanner_engine.detect_ath_hits` (Phase 2, latest daily high ≥ `previous_ath`),
 `analyse_hits` (Phase 3: green candle, close > ATH, RS against `^CRSLDX` with no
@@ -1210,6 +1218,11 @@ checks for a holding, the price chart, then RS and the two profit charts side by
 side, and one line of key numbers, the business description (folded) and the data
 basis. Grey placeholders hold each section's place while the card loads and the
 sections fade in where they stood.
+
+**Industry in the band:** NSE's industry from the uploaded Nifty Total Market
+list (`card.decorate` reads it per view, so a new list applies at once), with
+Yahoo's broader sector only for a stock that isn't on the list; the dateline's
+tooltip says which.
 
 ### 8.7 Automation and the page layout
 

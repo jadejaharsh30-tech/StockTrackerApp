@@ -37,7 +37,7 @@ from trade_rules import TRACKED_CATEGORIES, final_trigger, get_investment_catego
 
 from . import clock
 from .db import db_path, get_db
-from .lists import TM_NAME, get_tm_symbols, holdings_by_symbol
+from .lists import TM_NAME, get_tm_industries, get_tm_symbols, holdings_by_symbol
 from .settings import get_json, get_setting, owner_info, owner_user_id
 
 logger = logging.getLogger(__name__)
@@ -432,6 +432,13 @@ def state(public=False):
                 'SELECT symbol, ath_profit, idx_type FROM profit_tracker WHERE user_id = ?', (owner,))}
         funds = holdings_by_symbol(conn)
         sections = _classify(rows, tracker, funds)
+        # NSE's industry for each hit (from the uploaded list), and where today's hits cluster.
+        industries = get_tm_industries(conn) if tm else {}
+        by_industry = {}
+        for r in rows:
+            r['industry'] = industries.get(r['symbol'])
+            if r['industry']:
+                by_industry[r['industry']] = by_industry.get(r['industry'], 0) + 1
         # Company name from each hit's stock card, once it is built (the page
         # shows names only when every row has one).
         from .card import summaries
@@ -464,7 +471,11 @@ def state(public=False):
             'problem': problem,
             'next_run': {'at': clock.fmt(nxt), 'today': nxt.date() == now.date()},
             'sections': sections,
-            'scan_list': {'name': TM_NAME, 'size': len(tm)} if tm else None,
+            'scan_list': ({'name': TM_NAME, 'size': len(tm),
+                           # on the list but not in Profit Manager: no baseline, so never scanned
+                           'missing': None if public or owner is None else len(tm - set(tracker))}
+                          if tm else None),
+            'industries': sorted(by_industry.items(), key=lambda kv: (-kv[1], kv[0])),
             'counts': {
                 'hits': len(rows),
                 'go_fund': len(sections['go_fund']),

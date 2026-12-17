@@ -51,7 +51,7 @@ from trade_rules import get_investment_category
 from . import clock, radar
 from .db import get_db
 from .indicators import supertrend, zigzag
-from .lists import classify_holding, get_fno_symbols, holdings_by_symbol
+from .lists import classify_holding, get_fno_symbols, holdings_by_symbol, tm_industry
 from .settings import owner_user_id
 
 logger = logging.getLogger(__name__)
@@ -561,6 +561,7 @@ def decorate(card, conn, public=False):
     card['age_seconds'] = max(0, int(time.time() - card.get('built_epoch', time.time())))
     card['funds'] = holdings_by_symbol(conn).get(sym, [])
     card['fno'] = sym in get_fno_symbols(conn)
+    card['nse_industry'] = tm_industry(conn, sym)       # from the uploaded list; Yahoo's sector otherwise
     if card.get('error'):
         return card
     if card.get('rating'):

@@ -348,6 +348,15 @@ def get_tm_industries(conn):
         return {}
 
 
+def tm_industry(conn, symbol):
+    """NSE's industry for one stock, or None (not on the list, or the file had none)."""
+    try:
+        row = conn.execute('SELECT industry FROM tm_symbols WHERE symbol = ?', (symbol,)).fetchone()
+    except sqlite3.OperationalError:
+        return None
+    return row['industry'] if row else None
+
+
 def get_tm_symbols(conn):
     """The Nifty Total Market list as a set; empty until one is uploaded."""
     try:
@@ -367,6 +376,7 @@ def preview_tm_change(conn, symbols, user_id):
     return {
         'count': len(wanted),
         'scanned': len(wanted & tracked),
+        'missing': len(wanted - tracked),     # on the list, not in Profit Manager: can't be scanned
         'profit_manager': len(tracked),
         'added': len(wanted - current) if current else 0,
         'removed': len(current - wanted) if current else 0,
@@ -449,7 +459,7 @@ def lists_page():
             'SELECT DISTINCT symbol FROM profit_tracker WHERE user_id = ?', (current_user.id,))}
     finally:
         conn.close()
-    tm_info = {'scanned': len(set(tm) & tracked)}
+    tm_info = {'scanned': len(set(tm) & tracked), 'missing': len(set(tm) - tracked)}
     return render_template('live/lists.html', active_page='live_lists', status=status,
                            holdings=holdings, funds=FUNDS, fno=fno, tm=tm, tm_info=tm_info,
                            tm_name=TM_NAME)

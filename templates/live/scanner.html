@@ -19,6 +19,12 @@
     .lv-groups .g-no { --g: var(--text-muted); --gb: var(--hover-bg); }
     .lv-groups tr.none td { color: var(--text-muted); font-size: 0.86rem; padding: 14px; }
 
+    /* Hits by industry, under the counts; the flag for list stocks that can't be scanned. */
+    .lv-inds { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 12px; font-size: 0.8rem; color: #c7d2ea; }
+    .lv-inds:empty { display: none; }
+    .lv-inds b { color: #fff; margin-left: 4px; font-variant-numeric: tabular-nums; }
+    .lv-nums .miss b { color: var(--amber); }
+
     /* Phones: the same three groups as compact cards instead of the wide tables. Hidden on wider screens. */
     .lv-ph { display: none; }
     @media (max-width: 700px) {
@@ -58,6 +64,7 @@
     <div class="lv-dateline" id="dateline"></div>
     <h2 class="lv-head" id="headline">Live ATH Scanner</h2>
     <div class="lv-nums" id="nums"></div>
+    <div class="lv-inds" id="inds" title="Today's ATH hits by industry (NSE)"></div>
 </header>
 <div id="problem"></div>
 <div class="lv-wrap" id="table"></div>
@@ -187,7 +194,11 @@
         const c = s.counts, v = x => run ? x : '–';
         const scanTip = s.scan_list ? `Profit Manager stocks on the ${s.scan_list.name} list (${s.scan_list.size} stocks)` : 'Profit Manager stocks';
         document.getElementById('nums').innerHTML = `<div title="${esc(scanTip)}"><b>${v(run && run.universe_size)}</b>scanned</div><div><b>${v(c.hits)}</b>at ATH</div>
-            <div class="ac"><b>${v(c.go)}</b>GO</div><div><b>${v(c.held)}</b>held</div>`;
+            <div class="ac"><b>${v(c.go)}</b>GO</div><div><b>${v(c.held)}</b>held</div>`
+            + (s.scan_list && s.scan_list.missing ? `<div class="miss" title="${esc(`On the ${s.scan_list.name} list but not in Profit Manager, so they have no previous ATH and can't be scanned. Add them to Profit Manager to scan them.`)}"><b>⚠ ${s.scan_list.missing}</b>not in Profit Manager</div>` : '');
+        const inds = s.industries || [], TOP = 8;
+        document.getElementById('inds').innerHTML = inds.slice(0, TOP).map(([n, k]) => `<span>${esc(n)}<b>${k}</b></span>`).join('')
+            + (inds.length > TOP ? `<span title="${esc(inds.slice(TOP).map(([n, k]) => `${n} ${k}`).join(' · '))}">+${inds.length - TOP} more</span>` : '');
         const p = s.problem;
         document.getElementById('problem').innerHTML = !p ? '' : p.status === 'no_data'
             ? `<div class="lv-note">${p.holiday ? 'Market holiday' : 'No prices yet today'}: showing the last results.</div>`
