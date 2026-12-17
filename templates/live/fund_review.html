@@ -535,6 +535,46 @@
         .ledger-btns { display: flex; gap: 6px; align-items: center; }
         .btn-del { padding: 6px 9px !important; font-size: 11px !important; color: var(--negative-red) !important; }
         .toast.is-info { border-left-color: var(--accent-gold); }
+
+        /* === PHONES (added in the app; wider screens and the PDF are untouched) ===
+           The four-column grid becomes one column in reading order: Super-Perf. and its total,
+           Performers and its total, Under-Perf., Others and its total, Overall Alpha, then the
+           sidebar. Controls wrap, and the Trends charts stack. */
+        @media (max-width: 700px) {
+            body { padding: 14px 10px 60px; gap: 16px; }
+            .tabs { flex-wrap: wrap; gap: 8px; }
+            .tab-btn { flex: 1 1 calc(50% - 8px); padding: 11px 8px; font-size: 13px; }
+            .controls-panel { padding: 12px 14px; gap: 10px; }
+            .controls-left, .controls-right { flex-wrap: wrap; gap: 8px; }
+            .controls-right .btn { padding: 10px 12px; font-size: 12px; }
+            .view-banner { flex-wrap: wrap; }
+            .slide-container { padding: 18px 14px; }
+            .header { flex-direction: column; align-items: flex-start; gap: 10px; }
+            .header h1 { font-size: 22px; }
+            .fund-header-info { flex-wrap: wrap; gap: 8px; width: 100%; }
+            .mtd-block { width: 100%; }
+            .mtd-stat { flex: 1; min-width: 0; padding: 6px 8px; }
+            .mtd-lbl { font-size: 10px; }
+            .content { display: flex; flex-direction: column; gap: 14px; }
+            .content > * { align-self: stretch; }
+            .content > div:first-child { display: none; }               /* the column divider */
+            .content > .super-performers { order: 1; }
+            .content > .totals-wrapper.grid-col-1 { order: 2; }
+            .content > .performers { order: 3; }
+            .content > .totals-wrapper.grid-col-2 { order: 4; }
+            .content > .under-top { order: 5; }
+            .content > .under-bottom { order: 6; }
+            .content > .totals-wrapper.grid-col-3 { order: 7; }
+            .content > .grid-col-4.grid-row-3 { order: 8; padding-left: 0 !important; }
+            .content > .sidebar-section { order: 9; padding-left: 0; }
+            .grid-row-3 { padding-top: 0; }
+            .stock-name { max-width: none; min-width: 0; }
+            .trends-grid { grid-template-columns: minmax(0, 1fr); }
+            .trend-card { padding: 14px; }
+            .modal-overlay { padding: 10px; }
+            .modal-content { padding: 18px; max-height: calc(100vh - 20px); overflow-y: auto; }
+            .ledger-actions { flex-wrap: wrap; }
+        }
     </style>
 </head>
 <body>
@@ -1856,7 +1896,9 @@
                 margin:       [0.4, 0.4, 0.4, 0.4],
                 filename:     `TRM_PMS_${fundName}_${todayIso()}.pdf`,
                 image:        { type: 'jpeg', quality: 1.0 },
-                html2canvas:  { scale: 3, useCORS: true, logging: false },
+                // windowWidth: a PDF made on a phone still gets the full layout, not the phone one
+                // (no change on a screen 1024px or wider, where it equals the window).
+                html2canvas:  { scale: 3, useCORS: true, logging: false, windowWidth: Math.max(window.innerWidth, 1024) },
                 jsPDF:        { unit: 'in', format: 'a3', orientation: 'landscape' },
                 pagebreak: { mode: ['css', 'legacy'], before: '.analytics-footer', avoid: ['.nav-chart-card', '.nav-chart-wrapper', '.trends-card'] }
             };

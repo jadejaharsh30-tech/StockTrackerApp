@@ -1235,6 +1235,20 @@ live only on How it works. Keep it that way when adding to these pages.
   beside the health bar. Cash is listed at the end.
 - **Company names** are shown only when every row has one (on the radar, every
   holding across all three funds), otherwise symbols only; never on a phone.
+- **On a phone** (700px or narrower) the scanner's three groups are compact cards
+  (symbol and badges, score, close and % vs the previous ATH, candle and
+  category, the four checks as ✓/— tags; the whole card opens Stock Detail), the
+  radar's Others table is short rows (overrides still open on tap), Fund Review
+  stacks its columns in reading order with wrapped controls and one-column
+  Trends, and the Lists page is one column. The phone versions are extra markup
+  rendered from the same data and hidden on wider screens, and every phone rule
+  sits behind a `max-width` media query, so desktop is unchanged (checked by
+  comparing desktop screenshots before and after). A PDF made on a phone still
+  uses the full layout (`html2canvas.windowWidth` is at least 1024). `base.html`'s
+  phone menu works again: the ☰ button was always hidden by a later rule, and the
+  nav's glass blur made the nav the containing block of the fixed slide-out
+  menu, which widened every page sideways; at 768px and below the blur is off,
+  the button shows, and each dropdown is listed under its heading.
 - **No rating words** (Buy, Hold, Sell...) anywhere; the 4-pillar score is a number.
 - Explanations live on **How it works** (`/live/how`, also on the read-only link)
   and controls on **Settings** (`/live/settings`, logged in: the jobs' last

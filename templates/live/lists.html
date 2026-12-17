@@ -27,6 +27,13 @@
     .fund-WM { color: var(--fund-wm); } .fund-GM { color: var(--fund-gm); } .fund-PM { color: var(--fund-pm); }
     .diff-list { max-height: 120px; overflow-y: auto; font-family: monospace; font-size: 0.8rem; }
     details summary { cursor: pointer; color: var(--primary-color); font-size: 0.85rem; }
+    @media (max-width: 700px) {      /* phones: one column, nothing wider than the screen */
+        .lists-grid { grid-template-columns: minmax(0, 1fr); }
+        .list-card { padding: 14px; }
+        .fund-cols { grid-template-columns: minmax(0, 1fr); }
+        .upload-row input[type=file] { max-width: 100%; min-width: 0; }
+        .preview .actions { flex-wrap: wrap; }
+    }
 </style>
 
 <h2 style="margin-bottom: 4px;">📋 Fund & F&O Lists</h2>

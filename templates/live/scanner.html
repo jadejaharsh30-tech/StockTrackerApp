@@ -18,6 +18,37 @@
     .lv-groups .g-wait { --g: var(--warn); --gb: var(--warn-bg); }
     .lv-groups .g-no { --g: var(--text-muted); --gb: var(--hover-bg); }
     .lv-groups tr.none td { color: var(--text-muted); font-size: 0.86rem; padding: 14px; }
+
+    /* Phones: the same three groups as compact cards instead of the wide tables. Hidden on wider screens. */
+    .lv-ph { display: none; }
+    @media (max-width: 700px) {
+        .lv-groups { display: none; }
+        .lv-ph { display: block; }
+        .lv-ph .g-go { --g: var(--ok); --gb: var(--ok-bg); }
+        .lv-ph .g-wait { --g: var(--warn); --gb: var(--warn-bg); }
+        .lv-ph .g-no { --g: var(--text-muted); --gb: var(--hover-bg); }
+        .lv-ph .pg { background: var(--card-bg); border: 1px solid var(--border-color); border-radius: 14px; overflow: hidden; margin-bottom: 16px; }
+        .lv-ph .pg-h { background: var(--gb); color: var(--g); padding: 11px 12px 9px; box-shadow: inset 0 4px 0 var(--g);
+                       border-bottom: 1px solid var(--border-color); font: 700 1.05rem Newsreader, Georgia, serif; }
+        .lv-ph .gd { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: var(--g); margin-right: 8px; vertical-align: 1px; }
+        .lv-ph .gn { display: inline-block; min-width: 22px; padding: 0 8px; margin-left: 8px; border-radius: 999px; text-align: center;
+                     font: 700 0.78rem/1.6 Inter, sans-serif; color: #fff; background: var(--g); vertical-align: 2px; }
+        .lv-ph a.pc { display: block; padding: 10px 12px; border-bottom: 1px solid var(--border-color); color: inherit; text-decoration: none; }
+        .lv-ph a.pc:last-child { border-bottom: 0; }
+        .lv-ph a.pc.held { background: var(--held-bg); box-shadow: inset 3px 0 0 var(--amber); }
+        .lv-ph .r { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+        .lv-ph .r + .r { margin-top: 3px; }
+        .lv-ph .sym { font-weight: 700; font-size: 0.95rem; }
+        .lv-ph .sc { font-weight: 700; font-size: 0.9rem; }
+        .lv-ph .px { font-size: 0.86rem; font-variant-numeric: tabular-nums; color: var(--text-muted); }
+        .lv-ph .px b { color: var(--text-color); font-weight: 600; }
+        .lv-ph .cat { font-size: 0.82rem; white-space: nowrap; }
+        .lv-ph .cks { display: flex; gap: 5px; flex-wrap: wrap; margin-top: 7px; }
+        .lv-ph .cks i { font-style: normal; font-size: 0.72rem; font-weight: 600; padding: 1px 6px; border-radius: 6px;
+                        background: var(--hover-bg); color: var(--text-muted); }
+        .lv-ph .cks i.y { background: var(--ok-bg); color: var(--ok); }
+        .lv-ph .none { padding: 14px 12px; color: var(--text-muted); font-size: 0.86rem; }
+    }
 </style>
 {% if public %}
 <div class="public-bar"><span><b>Turtle Wealth</b></span><span>Read-only</span></div>
@@ -93,6 +124,20 @@
             <td><span class="${cls}" title="${esc(r.remark || '')}">${esc(text)}</span></td></tr>`;
     }
 
+    // Phone card: the row's figures on three short lines, the four checks as ✓/— tags.
+    function phoneCard(r) {
+        let badges = '';
+        for (const f of (r.funds || [])) badges += `<span class="lv-fb ${esc(f)}">${esc(f)}</span>`;
+        if (r.fno) badges += '<span class="lv-fb FNO">F&amp;O</span>';
+        const [cls, text] = signal(r);
+        const cks = CHECKS.map(([k, l]) => `<i class="${r[k] === 'Y' ? 'y' : ''}">${r[k] === 'Y' ? '✓' : r[k] === 'N' ? '—' : '·'} ${l}</i>`).join('');
+        return `<a class="pc ${(r.funds || []).length ? 'held' : ''}" href="${STOCK_BASE}/${encodeURIComponent(r.symbol)}">
+            <div class="r"><span><span class="sym">${esc(r.symbol)}</span>${badges}</span><span class="sc">${score(r)}/4</span></div>
+            <div class="r"><span class="px"><b>${num(r.ltp)}</b> <span class="${r.pct_vs_ath >= 0 ? 'up' : 'dn'}">${signed(r.pct_vs_ath)}</span> vs ${num(r.trigger_price)}</span>
+                <span class="cat"><span class="${r.green_candle === 'Y' ? 'up' : 'dn'}" title="Candle">${r.green_candle === 'Y' ? '▲' : '▼'}</span>${cls === 'sig-no' ? '' : ` <span class="${cls}">${esc(text)}</span>`}</span></div>
+            <div class="cks">${cks}</div></a>`;
+    }
+
     function renderTable(s) {
         const box = document.getElementById('table');
         if (!s.run) { box.innerHTML = '<div class="lv-empty">First scan at 09:15.</div>'; before = null; return; }
@@ -106,7 +151,10 @@
         box.innerHTML = '<div class="lv-groups">' + groups(s).map(([title, rows, key], i) => `<table class="lt g-${key}">${cols}<thead>
             <tr class="band"><th colspan="11"><span class="gd"></span>${esc(title)}<span class="gn">${rows.length}</span></th></tr>
             ${i === 0 ? head : ''}</thead><tbody>${rows.length ? rows.map(r => rowHtml(r, showNames)).join('')
-                : '<tr class="none"><td colspan="11">None right now</td></tr>'}</tbody></table>`).join('') + '</div>';
+                : '<tr class="none"><td colspan="11">None right now</td></tr>'}</tbody></table>`).join('') + '</div>'
+            + '<div class="lv-ph">' + groups(s).map(([title, rows, key]) => `<div class="pg g-${key}">
+                <div class="pg-h"><span class="gd"></span>${esc(title)}<span class="gn">${rows.length}</span></div>
+                ${rows.length ? rows.map(phoneCard).join('') : '<div class="none">None right now</div>'}</div>`).join('') + '</div>';
         before = Object.fromEntries(all.map(r => [r.symbol, r]));
     }
 

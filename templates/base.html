@@ -1301,6 +1301,60 @@
             color: var(--primary-color);
         }
 
+        /* Phones. Both menu blocks above are undone by the rule that follows each, so the
+           button never showed and the menu could not be opened. And the nav's glass blur made
+           the nav the containing block of the fixed menu, so the hidden menu sat beside the
+           page and every page scrolled sideways. Desktop is untouched. */
+        @media (max-width: 768px) {
+            nav {
+                backdrop-filter: none;
+                -webkit-backdrop-filter: none;
+            }
+
+            .mobile-menu-btn {
+                display: block;
+                position: relative;
+                z-index: 1001;
+                min-width: 44px;
+                min-height: 44px;
+            }
+
+            /* In the slide-out menu each dropdown is a heading with its links listed under it:
+               hover pop-ups don't work by touch. */
+            .nav-menu {
+                overflow-y: auto;
+                gap: 0.2em;
+                justify-content: flex-start;
+                align-items: stretch;
+            }
+
+            .nav-menu .dropdown {
+                display: block;
+            }
+
+            .nav-menu .dropbtn {
+                pointer-events: none;
+                padding: 0.6em 0 0.2em;
+                font-weight: 700;
+            }
+
+            .nav-menu .dropdown-content {
+                display: block;
+                position: static;
+                transform: none;
+                animation: none;
+                min-width: 0;
+                padding: 0 0 0 0.6em;
+                border: 0;
+                box-shadow: none;
+                background: none;
+            }
+
+            .nav-menu .dropdown-content a {
+                padding: 8px 6px;
+            }
+        }
+
         /* Staggered Animation Logic */
         .stagger-fade-in {
             opacity: 0;
