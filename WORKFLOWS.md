@@ -884,7 +884,15 @@ Everything below was agreed with the user; record changes here.
   Actions, free for this public repo) calls `/live/cron/tick` every 15 minutes
   with the scheduler key; every page view and poll calls the same tick, so an
   open page keeps things moving if GitHub pauses the schedule (it does after 60
-  days without commits). Setup steps are handed to the user at the end of the build.
+  days without commits). The schedule is `.github/workflows/live-tick.yml`:
+  every 15 minutes from 02:00 to 10:45 UTC plus 11:00 UTC (07:30–16:30 IST),
+  daily, plus a manual "Run workflow" button. It POSTs to the live site's
+  `/live/cron/tick` with the repository secret `LIVE_KEY` (the scheduler key from
+  Live → Settings) in `X-Live-Key`. A refused or failed call fails the run, so
+  GitHub emails the user; a missing secret fails it with a message saying so.
+  Live → Settings shows the last call ("Last schedule call") and hides its
+  "Schedule not set up yet" strip once a call has arrived. New key on that page
+  stops the schedule until the secret is updated.
 - A run **keeps the previous results on screen until it completes**, then swaps.
   Runs finishing after 15:30 are labelled provisional: Yahoo's price may not be
   the official closing-auction close yet. The EOD scan stays the day's record.
