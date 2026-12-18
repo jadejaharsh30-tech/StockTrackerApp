@@ -947,7 +947,14 @@ verdicts as scanning them and discarding them afterwards: each stock is judged
 on its own prices, baseline and RS against the Nifty 500 (the scratch test
 compares the two). Under the counts, one line gives today's hits by NSE
 industry, biggest first (`state()['industries']`; the first 8, the rest in a
-tooltip), and each row carries its `industry`. With no list, all of Profit Manager, as before. The
+tooltip), and each row carries its `industry`. GO now is split lightly into
+FUND, FUND + PROP and PROP, in that order, each with a small label and count.
+**New since the last run:** `_added_since_previous()` compares the shown run
+with the done run before it (its rows are kept, `KEEP_DONE_RUNS`), same session
+only, so the first run of a day claims nothing; if the previous run's stored
+rows don't add up to its `hits`, nothing is claimed either. The page shows
+"+N" beside the at-ATH count (the names in its tooltip) and a "new" tag on
+those rows; the read-only link shows the same. With no list, all of Profit Manager, as before. The
 run calls the EOD scanner's own functions, so the two cannot drift:
 `scanner_engine.detect_ath_hits` (Phase 2, latest daily high ≥ `previous_ath`),
 `analyse_hits` (Phase 3: green candle, close > ATH, RS against `^CRSLDX` with no

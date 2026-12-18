@@ -408,6 +408,34 @@ def _classify(rows, tracker, funds):
     return sections
 
 
+def _added_since_previous(conn, done, rows, tm):
+    """
+    The hits this run added over the run before it, the same session only (the
+    first run of a day compares with nothing). Marks those rows is_new and
+    returns {'at': previous run's finish time, 'added': [symbols]}, or None.
+    The previous run's rows are kept (KEEP_DONE_RUNS); if they are not all
+    there, nothing is claimed.
+    """
+    if not done:
+        return None
+    prev = conn.execute(
+        "SELECT id, finished_at, session_date, hits FROM live_runs "
+        "WHERE status = 'done' AND id < ? ORDER BY id DESC LIMIT 1", (done['id'],)).fetchone()
+    if not prev or not done['session_date'] or prev['session_date'] != done['session_date']:
+        return None
+    had = {r['symbol'] for r in conn.execute('SELECT symbol FROM live_results WHERE run_id = ?', (prev['id'],))}
+    if len(had) != (prev['hits'] or 0):
+        return None
+    if tm:
+        had &= tm
+    added = []
+    for r in rows:
+        r['is_new'] = r['symbol'] not in had
+        if r['is_new']:
+            added.append(r['symbol'])
+    return {'at': prev['finished_at'], 'added': sorted(added)}
+
+
 def state(public=False):
     """Everything the scanner page renders, as one JSON-able dict."""
     now = clock.now_ist()
@@ -425,6 +453,7 @@ def state(public=False):
         tm = get_tm_symbols(conn)
         if tm:
             rows = [r for r in rows if r['symbol'] in tm]
+        since = _added_since_previous(conn, done, rows, tm)
         owner = owner_user_id(conn)
         tracker = {}
         if owner is not None:
@@ -471,6 +500,7 @@ def state(public=False):
             'problem': problem,
             'next_run': {'at': clock.fmt(nxt), 'today': nxt.date() == now.date()},
             'sections': sections,
+            'since': since,
             'scan_list': ({'name': TM_NAME, 'size': len(tm),
                            # on the list but not in Profit Manager: no baseline, so never scanned
                            'missing': None if public or owner is None else len(tm - set(tracker))}

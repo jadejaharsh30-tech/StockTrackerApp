@@ -19,6 +19,13 @@
     .lv-groups .g-no { --g: var(--text-muted); --gb: var(--hover-bg); }
     .lv-groups tr.none td { color: var(--text-muted); font-size: 0.86rem; padding: 14px; }
 
+    /* GO now split lightly by category: a small label row before each sub-group. */
+    .lv-groups tr.sub td { padding: 8px 14px 4px; font: 700 0.72rem Inter, sans-serif; letter-spacing: 0.06em;
+                           color: var(--g); border-bottom: 1px solid var(--border-color); background: none; }
+    .lv-groups tr.sub td span, .lv-ph .psub span { color: var(--text-muted); font-weight: 600; margin-left: 6px; }
+    .lv-fb.NEW { background: none; color: var(--ok); border: 1px solid currentColor; font-weight: 700; }
+    .lv-nums .dl { font-size: 0.8rem; font-weight: 700; color: #86efac; margin-left: 5px; vertical-align: 6px; }
+
     /* Hits by industry, under the counts; the flag for list stocks that can't be scanned. */
     .lv-inds { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 12px; font-size: 0.8rem; color: #c7d2ea; }
     .lv-inds:empty { display: none; }
@@ -54,6 +61,8 @@
                         background: var(--hover-bg); color: var(--text-muted); }
         .lv-ph .cks i.y { background: var(--ok-bg); color: var(--ok); }
         .lv-ph .none { padding: 14px 12px; color: var(--text-muted); font-size: 0.86rem; }
+        .lv-ph .psub { padding: 8px 12px 4px; font: 700 0.72rem Inter, sans-serif; letter-spacing: 0.06em; color: var(--g);
+                       border-bottom: 1px solid var(--border-color); }
     }
 </style>
 {% if public %}
@@ -89,10 +98,24 @@
     const signal = r => r.trigger === 'GO' ? ['sig-go', r.category]
         : r.category && r.category !== 'NO ENTRY' ? ['sig-wait', r.category] : ['sig-no', '—'];
 
+    // GO now in three light sub-groups, in this order.
+    const CAT_ORDER = { 'FUND': 0, 'FUND + PROP': 1, 'PROP': 2 };
+    // Rows with a small label before each category (GO now only).
+    function withSubs(rows, key, row, label) {
+        if (key !== 'go') return rows.map(row).join('');
+        let out = '', last = null;
+        for (const r of rows) {
+            if (r.category !== last) { last = r.category; out += label(r.category, rows.filter(x => x.category === last).length); }
+            out += row(r);
+        }
+        return out;
+    }
+    let sinceAt = '';     // when the previous run finished, for the "new" tag's tooltip
+
     function groups(s) {
         const sec = s.sections, seen = new Set();
         const go = [...(sec.go_fund || []), ...(sec.go_prop || [])].filter(r => !seen.has(r.symbol) && seen.add(r.symbol))
-            .sort((a, b) => a.symbol.localeCompare(b.symbol));
+            .sort((a, b) => (CAT_ORDER[a.category] ?? 9) - (CAT_ORDER[b.category] ?? 9) || a.symbol.localeCompare(b.symbol));
         const byScore = rows => [...rows].sort((a, b) => (score(b) - score(a)) || a.symbol.localeCompare(b.symbol));
         return [['GO now', go, 'go'], ['Waiting', byScore(sec.at_ath || []), 'wait'], ['No entry', byScore(sec.no_entry || []), 'no']];
     }
@@ -110,6 +133,7 @@
         let stock = `<a class="tk" href="${STOCK_BASE}/${encodeURIComponent(r.symbol)}">${esc(r.symbol)}</a>`;
         for (const f of (r.funds || [])) stock += `<span class="lv-fb ${esc(f)}" title="Held in ${esc(f)}">${esc(f)}</span>`;
         if (r.fno) stock += '<span class="lv-fb FNO" title="F&O stock">F&amp;O</span>';
+        if (r.is_new) stock += `<span class="lv-fb NEW" title="New since ${esc(sinceAt)}">new</span>`;
         if (showNames) stock += `<span class="lv-co">${esc(r.name)}</span>`;
         const moved = prev && prev.ltp !== r.ltp;
         const close = moved ? `<span class="lv-roll">${num(r.ltp)}</span>` : num(r.ltp);
@@ -136,6 +160,7 @@
         let badges = '';
         for (const f of (r.funds || [])) badges += `<span class="lv-fb ${esc(f)}">${esc(f)}</span>`;
         if (r.fno) badges += '<span class="lv-fb FNO">F&amp;O</span>';
+        if (r.is_new) badges += '<span class="lv-fb NEW">new</span>';
         const [cls, text] = signal(r);
         const cks = CHECKS.map(([k, l]) => `<i class="${r[k] === 'Y' ? 'y' : ''}">${r[k] === 'Y' ? '✓' : r[k] === 'N' ? '—' : '·'} ${l}</i>`).join('');
         return `<a class="pc ${(r.funds || []).length ? 'held' : ''}" href="${STOCK_BASE}/${encodeURIComponent(r.symbol)}">
@@ -147,6 +172,7 @@
 
     function renderTable(s) {
         const box = document.getElementById('table');
+        sinceAt = s.since && s.since.at ? s.since.at.slice(11, 16) : '';
         if (!s.run) { box.innerHTML = '<div class="lv-empty">First scan at 09:15.</div>'; before = null; return; }
         const all = groups(s).flatMap(g => g[1]);
         // Company names only when every stock has one; otherwise symbols alone.
@@ -157,11 +183,13 @@
         const cols = '<colgroup>' + COL_WIDTHS.map(w => `<col style="width:${w}%">`).join('') + '</colgroup>';
         box.innerHTML = '<div class="lv-groups">' + groups(s).map(([title, rows, key], i) => `<table class="lt g-${key}">${cols}<thead>
             <tr class="band"><th colspan="11"><span class="gd"></span>${esc(title)}<span class="gn">${rows.length}</span></th></tr>
-            ${i === 0 ? head : ''}</thead><tbody>${rows.length ? rows.map(r => rowHtml(r, showNames)).join('')
+            ${i === 0 ? head : ''}</thead><tbody>${rows.length ? withSubs(rows, key, r => rowHtml(r, showNames),
+                (c, n) => `<tr class="sub"><td colspan="11">${esc(c)}<span>${n}</span></td></tr>`)
                 : '<tr class="none"><td colspan="11">None right now</td></tr>'}</tbody></table>`).join('') + '</div>'
             + '<div class="lv-ph">' + groups(s).map(([title, rows, key]) => `<div class="pg g-${key}">
                 <div class="pg-h"><span class="gd"></span>${esc(title)}<span class="gn">${rows.length}</span></div>
-                ${rows.length ? rows.map(phoneCard).join('') : '<div class="none">None right now</div>'}</div>`).join('') + '</div>';
+                ${rows.length ? withSubs(rows, key, phoneCard, (c, n) => `<div class="psub">${esc(c)}<span>${n}</span></div>`)
+                    : '<div class="none">None right now</div>'}</div>`).join('') + '</div>';
         before = Object.fromEntries(all.map(r => [r.symbol, r]));
     }
 
@@ -193,7 +221,7 @@
         document.getElementById('headline').textContent = headline(s);
         const c = s.counts, v = x => run ? x : '–';
         const scanTip = s.scan_list ? `Profit Manager stocks on the ${s.scan_list.name} list (${s.scan_list.size} stocks)` : 'Profit Manager stocks';
-        document.getElementById('nums').innerHTML = `<div title="${esc(scanTip)}"><b>${v(run && run.universe_size)}</b>scanned</div><div><b>${v(c.hits)}</b>at ATH</div>
+        document.getElementById('nums').innerHTML = `<div title="${esc(scanTip)}"><b>${v(run && run.universe_size)}</b>scanned</div><div><b>${v(c.hits)}${s.since && s.since.added.length ? `<span class="dl" title="${esc(`${s.since.added.length} new since ${s.since.at.slice(11, 16)}: ${s.since.added.join(', ')}`)}">+${s.since.added.length}</span>` : ''}</b>at ATH</div>
             <div class="ac"><b>${v(c.go)}</b>GO</div><div><b>${v(c.held)}</b>held</div>`
             + (s.scan_list && s.scan_list.missing ? `<div class="miss" title="${esc(`On the ${s.scan_list.name} list but not in Profit Manager, so they have no previous ATH and can't be scanned. Add them to Profit Manager to scan them.`)}"><b>⚠ ${s.scan_list.missing}</b>not in Profit Manager</div>` : '');
         const inds = s.industries || [], TOP = 8;
