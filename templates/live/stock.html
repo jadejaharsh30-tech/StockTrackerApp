@@ -1,0 +1,324 @@
+{% extends "base.html" %}
+{% block title %}{{ symbol ~ ' · ' if symbol else '' }}Stock Detail{% endblock %}
+{% block content %}
+{% include 'live/_theme.html' %}
+<div class="live-page">
+<style>
+    .st-title { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; margin: 6px 0 0; }
+    .st-title .lv-head { margin: 0; padding: 0; border: 0; font-family: Inter, sans-serif; font-weight: 800; letter-spacing: -0.01em; }
+    .st-badge { background: var(--amber); color: #1a3366; border-radius: 999px; padding: 1px 10px; font-weight: 800; font-size: 0.9rem; }
+    .st-badge.part { background: rgba(255,255,255,0.18); color: #fff; }
+    .st-price { display: flex; gap: 12px; align-items: baseline; flex-wrap: wrap; margin-top: 8px; }
+    .st-price b { font-size: 1.9rem; font-weight: 800; font-variant-numeric: tabular-nums; }
+    .st-price .ch { color: #bbf7d0; font-weight: 600; } .st-price .ch.neg { color: #fecaca; }
+    .st-sig { border-radius: 8px; padding: 2px 10px; font-weight: 700; font-size: 0.85rem; background: rgba(74,222,128,0.2); color: #dcfce7; }
+    .st-sig.wait { background: rgba(250,204,21,0.2); color: #fef9c3; } .st-sig.no { background: rgba(255,255,255,0.12); color: #dbe4f5; }
+    .st-refresh { margin-left: auto; border: 1px solid rgba(255,255,255,0.3); background: rgba(255,255,255,0.08); color: #fff;
+                  border-radius: 8px; padding: 3px 12px; font: 600 0.8rem Inter, sans-serif; cursor: pointer; min-height: 30px; }
+    .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-bottom: 12px; }
+    .grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: 12px; margin-bottom: 12px; }
+    .lv-card .ci { display: flex; justify-content: space-between; gap: 10px; align-items: center; padding: 6px 0;
+                   border-bottom: 1px solid var(--border-color); font-size: 0.88rem; }
+    .lv-card .ci:last-child { border-bottom: 0; }
+    .lv-card .ci span.v { color: var(--text-muted); font-variant-numeric: tabular-nums; text-align: right; }
+    .score-big { font-size: 1.8rem; font-weight: 800; font-variant-numeric: tabular-nums; }
+    .score-big small { font-size: 0.9rem; color: var(--text-muted); font-weight: 600; }
+    .pbar { height: 6px; background: var(--hover-bg); border-radius: 3px; overflow: hidden; margin: 3px 0 8px; }
+    .pbar i { display: block; height: 100%; background: #2563eb; }
+    .pl { display: flex; justify-content: space-between; font-size: 0.8rem; color: var(--text-muted); }
+    .facts { font-size: 0.86rem; line-height: 1.7; }
+    .facts b { font-weight: 600; }
+    .kn { display: flex; flex-wrap: wrap; gap: 4px 18px; color: var(--text-muted); }
+    .kn b { color: var(--text-color); font-variant-numeric: tabular-nums; }
+    .about summary { cursor: pointer; color: var(--text-muted); font-size: 0.82rem; margin-top: 4px; }
+    .about div { margin-top: 4px; font-size: 0.84rem; }
+    .chartbox { position: relative; }
+    #priceChart { height: 400px; }
+    .ohlc { position: absolute; top: 6px; left: 10px; z-index: 3; font-size: 0.8rem; pointer-events: none;
+            background: var(--card-bg); padding: 2px 6px; border-radius: 6px; opacity: 0.92; }
+    .chart-legend { font-size: 0.78rem; color: var(--text-muted); display: flex; gap: 14px; flex-wrap: wrap; margin-top: 8px; }
+    .sw { display: inline-block; width: 18px; height: 0; border-top: 2px solid; vertical-align: middle; margin-right: 4px; }
+    .canvas-box { position: relative; height: 220px; }
+    .chips-row { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 12px; }
+    .chips-row a { padding: 3px 10px; border-radius: 999px; border: 1px solid var(--border-color); background: var(--card-bg);
+                   color: var(--text-color); text-decoration: none; font-size: 0.82rem; font-weight: 600; }
+    .lv-card .ci > span:first-child { white-space: nowrap; }
+    @media (max-width: 760px) { .grid-2 { grid-template-columns: 1fr; } #priceChart { height: 320px; } }
+    @media (max-width: 600px) { .ohlc { font-size: 0.72rem; } .st-refresh { min-height: 38px; } }
+</style>
+{% if public %}
+<div class="public-bar"><span><b>Turtle Wealth</b></span><span>Read-only</span></div>
+{% endif %}
+<header class="lv-band">
+    {% include 'live/_tabs.html' %}
+    {% if symbol and api_url %}
+    <div class="lv-dateline"><span id="dateline">&nbsp;</span>
+        {% if not public %}<button type="button" class="st-refresh" id="btnRefresh" title="Fetch this stock again now">↻ Refresh</button>{% endif %}</div>
+    <div class="st-title"><h2 class="lv-head">{{ symbol }}</h2><span id="badge"></span></div>
+    <div class="lv-stand" id="coname"></div>
+    <div class="st-price" id="price"></div>
+    {% elif symbol %}
+    <h2 class="lv-head">{{ symbol }}</h2>
+    {% else %}
+    <h2 class="lv-head">Open a stock</h2>
+    {% endif %}
+</header>
+
+{% if bad_symbol %}
+<div class="lv-note bad">Not an NSE symbol (e.g. TITAN, M&amp;M).</div>
+{% elif not_listed %}
+<div class="lv-note bad">{{ symbol }} isn't on this link's lists.</div>
+{% endif %}
+
+{% if not symbol %}
+{% for f in fund_lists if f.symbols %}
+<div class="lv-sec">{{ f.name }}<small>{{ f.code }}</small></div>
+<div class="chips-row">{% for s in f.symbols %}<a href="{{ stock_base }}/{{ s | urlencode }}">{{ s }}</a>{% endfor %}</div>
+{% endfor %}
+{% elif api_url %}
+<div id="card">
+    <div class="grid-2"><div class="lv-sk" style="height:170px"></div><div class="lv-sk" style="height:170px"></div></div>
+    <div class="lv-sk" style="height:400px;margin-bottom:12px"></div>
+    <div class="grid-3"><div class="lv-sk" style="height:240px"></div><div class="lv-sk" style="height:240px"></div><div class="lv-sk" style="height:240px"></div></div>
+</div>
+{% endif %}
+</div>
+
+<script src="https://unpkg.com/lightweight-charts@4.2.0/dist/lightweight-charts.standalone.production.js"></script>
+<script>
+{
+    const { esc, num, signed, day, longDay, stamp, progress, reduce } = LV;
+    const IS_PUBLIC = {{ 'true' if public else 'false' }};
+    const API_URL = {{ api_url | tojson }};
+    let CARD = null, charts = [];
+    const MONTHS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+    const fmtMon = d => { if (!d) return ''; const [y, m] = d.split('-'); return `${MONTHS[+m - 1]} ${y.slice(2)}`; };
+    const pnum = v => v === null || v === undefined ? '–' : num(v, Math.abs(v) >= 100 ? 0 : 2);
+    const mark = v => v === 'Y' ? '<span class="chip">✓</span>' : v === 'N' ? '<span class="chip x">✗</span>' : '<span class="chip na">–</span>';
+
+    async function load(refresh) {
+        if (!API_URL) return;
+        const box = document.getElementById('card');
+        const btn = document.getElementById('btnRefresh');
+        const prog = refresh && btn ? progress(btn) : null;
+        if (prog) prog.update('Fetching from Yahoo…');
+        try {
+            const resp = await fetch(API_URL + (refresh ? '?refresh=1' : ''), { headers: { 'Accept': 'application/json' } });
+            const data = await resp.json();
+            if (data.error === 'not_ready') {
+                box.innerHTML = '<div class="lv-note">Not ready yet: built after the next scan or radar refresh.</div>';
+                return;
+            }
+            if (data.error && !data.symbol) { box.innerHTML = `<div class="lv-note bad">${esc(data.error)}</div>`; return; }
+            CARD = data;
+            render();
+            if (prog) prog.done(data.error ? 'Failed' : 'Updated', !data.error);
+        } catch (e) {
+            if (prog) prog.done('Failed', false);
+            box.innerHTML = `<div class="lv-note bad" title="${esc(e.message || e)}">Couldn't load. Reload to retry.</div>`;
+        }
+    }
+
+    function legs(c) {
+        const l = [c.ath && c.ath.verdict, c.rs && c.rs.verdict];
+        if (c.kind === 'stock') l.push(c.profit && c.profit.ttm_ath, c.profit && c.profit.qtr_ath);
+        return l;
+    }
+    function band(c) {
+        const p = c.price, co = c.company || {};
+        const L = legs(c), yes = L.filter(v => v === 'Y').length;
+        document.getElementById('badge').innerHTML = `<span class="st-badge ${yes === L.length ? '' : 'part'}" title="ATH checks passed">${yes}/${L.length}</span>`;
+        const when = p.intraday ? `live ${(c.live_patched_at || c.built_at || '').slice(11, 16)}` : `close ${longDay(p.session)}`;
+        const industry = c.nse_industry || co.sector;
+        const basis = `${c.nse_industry ? 'Industry: NSE (Nifty Total Market list).' : co.sector ? 'Sector: Yahoo Finance.' : ''} Prices: Yahoo Finance, unadjusted.${c.profit ? ` Profit: Profit Manager's feed (${c.profit.quarters.length} quarters, ${c.profit.years.length} years).` : ''} Built ${stamp(c.built_at)} IST.`;
+        document.getElementById('dateline').innerHTML = `<span title="${esc(basis.trim())}">${industry ? `${esc(industry)} · ` : ''}<b>${when}</b></span>
+            · <a href="https://www.tradingview.com/chart/?symbol=NSE:${encodeURIComponent(c.symbol)}" target="_blank" rel="noopener" style="color:#c7d2ea">TradingView ↗</a>`;
+        document.getElementById('coname').textContent = co.name || '';
+        const funds = (c.funds || []).map(f => `<span class="lv-fb ${esc(f)}" title="Held in ${esc(f)}">${esc(f)}</span>`).join('');
+        let sig = '';
+        if (c.live_scan) {
+            const go = c.live_scan.trigger === 'GO';
+            const cat = c.live_scan.category, entry = cat && cat !== 'NO ENTRY';   // same three groups as the scanner
+            sig = `<span class="st-sig ${go ? '' : entry ? 'wait' : 'no'}" title="${esc(c.live_scan.remark || '')}">${go ? 'GO' : entry ? 'Waiting' : 'No entry'}${entry ? ` · ${esc(cat)}` : ''}</span>`;
+        } else if (c.pm) {
+            sig = `<span class="st-sig no">${esc(c.pm.category)}</span>`;
+        }
+        const ch = p.change_pct;
+        document.getElementById('price').innerHTML = `<b>${num(p.close)}</b><span class="ch ${ch < 0 ? 'neg' : ''}">${signed(ch)} today</span>
+            ${c.ath && c.ath.prev_ath ? `<span class="ch ${c.ath.from_ath_pct < 0 ? 'neg' : ''}">${signed(c.ath.from_ath_pct)} vs ATH</span>` : ''}
+            ${sig}${funds}${c.fno ? '<span class="lv-fb FNO" style="color:#c7d2ea">F&amp;O</span>' : ''}`;
+    }
+
+    function checksCard(c) {
+        const a = c.ath || {}, r = c.rs || {}, p = c.profit;
+        // [label, verdict, value shown, tooltip]
+        const rows = [
+            ['Closing', a.verdict, `${num(c.price.close)} vs ${num(a.prev_ath)}`, a.prev_ath_date ? `Previous ATH of ${day(a.prev_ath_date)}` : ''],
+            ['ATH RS', r.verdict, r.current === null || r.current === undefined ? '–' : `${num(r.current, 1)} vs ${num(r.high, 1)}`,
+             r.current === null || r.current === undefined ? (r.reason || '') : `RS vs its ${r.window}-session high`],
+        ];
+        if (c.kind === 'stock' && p) {
+            rows.push(['ATH TTM', p.ttm_ath, p.ttm === null || p.ttm === undefined ? '–' : `${pnum(p.ttm)} vs ${pnum(p.peak_fy)}`,
+                       p.ttm === null || p.ttm === undefined ? (p.reason || '') : 'TTM profit vs the best financial year']);
+            rows.push(['ATH Qtr', p.qtr_ath, !p.quarters.length ? '–' : `${pnum(p.latest_q)} vs ${pnum(p.best_earlier_q)}`,
+                       !p.quarters.length ? (p.reason || '') : 'Latest quarter vs the best earlier quarter']);
+        }
+        rows.push(['Green candle', a.green, `vs ${num(c.price.prev_close)}`, 'Close vs the previous close']);
+        return `<div class="lv-card"><h4>ATH checks</h4>${rows.map(([l, v, t, tip]) =>
+            `<div class="ci" title="${esc(tip)}"><span>${mark(v)} ${l}</span><span class="v">${esc(t)}</span></div>`).join('')}</div>`;
+    }
+    function scoreCard(c) {
+        const r = c.rating;
+        if (!r) return `<div class="lv-card"><h4>4-pillar score</h4><p class="muted" style="margin:0">${esc(c.rating_error || 'Not available')}</p></div>`;
+        return `<div class="lv-card"><h4>4-pillar score</h4><div class="score-big">${num(r.score, 1)}<small> / 100</small></div>
+            ${r.pillars.map(p => `<div class="pl"><span>${esc(p.label)}</span><span>${num(p.score, 1)} / ${num(p.weight, 0)}</span></div>
+            <div class="pbar"><i style="width:${p.weight ? Math.max(0, Math.min(100, p.score / p.weight * 100)) : 0}%"></i></div>`).join('')}</div>`;
+    }
+    function exitCard(c) {
+        const e = c.exit;
+        if (!e || !(c.funds || []).length) return '';
+        if (e.error) return `<div class="lv-note">${esc(e.error)}</div>`;
+        const v = k => (e.scores || {})[k] === 1 ? 'Y' : 'N';
+        const rows = [];
+        if (c.kind === 'stock') { const pr = e.profit || {}; rows.push(['Qtr profit', v('profit'), pr.quarters ? `${pnum(pr.latest)} vs ${pnum(pr.peak)}` : '–', 'Latest quarter vs its peak']); }
+        rows.push(['Supertrend', v('supertrend'), `${num(e.supertrend)} ${e.st_dir_eff === -1 ? '▲' : '▼'}`,
+                   `Supertrend (15, 4) ${e.st_dir_eff === -1 ? 'positive' : 'negative'}${e.st_since ? ` since ${day(e.st_since)}` : ''}`]);
+        rows.push(['Swing low', v('swing'), e.swing_low_eff ? `${num(e.swing_low_eff)} (${signed(e.swing_pct)})` : '–',
+                   e.swing_low_date ? `Close vs the swing low of ${day(e.swing_low_date)}` : 'No turned swing low yet']);
+        return `<div class="lv-card" style="margin-bottom:12px"><h4 title="Close of ${esc(day(e.session))}">Exit Radar ${e.total}/${e.max_total}${e.flagged ? ' <span class="chip x">Flagged</span>' : ''}</h4>
+            ${rows.map(([l, val, t, tip]) => `<div class="ci" title="${esc(tip)}"><span>${mark(val)} ${l}</span><span class="v">${esc(t)}</span></div>`).join('')}</div>`;
+    }
+    function facts(c) {
+        const r = c.rating, co = c.company || {}, p = c.profit, m = (r && r.metrics) || {};
+        const pct = v => v === null || v === undefined ? '–' : `${num(v, 1)}%`;
+        const kn = r ? [['Mcap', m.market_cap_cr ? `${num(m.market_cap_cr, 0)} Cr` : '–'], ['P/E', num(m.pe, 1)], ['P/B', num(m.pb, 1)],
+            ['ROE', pct(m.roe_pct)], ['Margin', pct(m.net_margin_pct)], ['D/E', num(m.debt_to_equity)],
+            ['52w', `${num(m.low_52w, 0)}–${num(m.high_52w, 0)}`]] : [];
+        if (!kn.length && !co.summary) return '';
+        return `<div class="lv-card facts" style="margin-bottom:12px">${kn.length ? `<div class="kn">${kn.map(([k, v]) => `<span>${k} <b>${v}</b></span>`).join('')}</div>` : ''}
+            ${co.summary ? `<details class="about"><summary>About</summary><div class="muted">${esc(co.summary)}</div></details>` : ''}</div>`;
+    }
+
+    // ---------------- charts ----------------
+    function palette() {
+        const st = getComputedStyle(document.querySelector('.live-page'));
+        const ctx = document.createElement('canvas').getContext('2d');   // turns hsl() into hex for the chart library
+        const v = n => { ctx.fillStyle = '#000'; ctx.fillStyle = st.getPropertyValue(n).trim() || '#000'; return ctx.fillStyle; };
+        const dark = document.documentElement.getAttribute('data-theme') === 'dark';
+        return { text: v('--text-color'), muted: v('--text-muted'), border: v('--border-color'), card: v('--card-bg'),
+                 grid: dark ? 'rgba(148,163,184,0.12)' : 'rgba(100,116,139,0.12)', dark,
+                 up: '#16a34a', down: '#dc2626', blue: dark ? '#60a5fa' : '#2563eb', navy: dark ? '#93c5fd' : '#1a3366',
+                 amber: '#d97706', zz: dark ? '#c084fc' : '#7c3aed', soft: dark ? '#334a77' : '#9db3d9', neg: dark ? '#f87171' : '#ef4444' };
+    }
+    function chartsHtml(c) {
+        const e = (c.funds || []).length ? (c.exit || {}) : {};
+        const P = palette();
+        const leg = [`<span title="Supertrend (15, 4)"><span class="sw" style="border-color:#16a34a"></span><span class="sw" style="border-color:#dc2626;margin-left:-2px"></span>Supertrend</span>`,
+            `<span title="Zig Zag (5%, 9)"><span class="sw" style="border-color:${P.zz}"></span>Zig Zag</span>`,
+            `<span><span class="sw" style="border-color:${P.blue};border-top-style:dashed"></span>Prev ATH</span>`];
+        if (e.swing_low_eff) leg.push(`<span><span class="sw" style="border-color:#d97706;border-top-style:dotted"></span>Swing low</span>`);
+        let html = `<div class="lv-card" style="margin-bottom:12px"><h4>Price</h4>
+            <div class="chartbox"><div class="ohlc" id="ohlc"></div><div id="priceChart"></div></div><div class="chart-legend">${leg.join('')}</div></div>`;
+        const small = [];
+        if (c.rs_chart && c.rs_chart.length) small.push(`<div class="lv-card"><h4>RS vs Nifty 500</h4><div class="canvas-box"><canvas id="rsChart"></canvas></div></div>`);
+        if (c.kind === 'stock' && c.profit && c.profit.quarters.length) small.push(`<div class="lv-card"><h4>Quarterly profit</h4><div class="canvas-box"><canvas id="qChart"></canvas></div></div>`);
+        if (c.kind === 'stock' && c.profit && (c.profit.years.length || c.profit.ttm !== null)) small.push(`<div class="lv-card"><h4>Yearly profit + TTM</h4><div class="canvas-box"><canvas id="aChart"></canvas></div></div>`);
+        return html + (small.length ? `<div class="grid-3">${small.join('')}</div>` : '');
+    }
+    function destroyCharts() { for (const ch of charts) { try { ch.remove ? ch.remove() : ch.destroy(); } catch (e) { /* gone */ } } charts = []; }
+    function drawPrice(c, P) {
+        const el = document.getElementById('priceChart');
+        if (!el || !window.LightweightCharts || !c.chart) { if (el) el.innerHTML = '<p class="muted" style="padding:20px">The chart library could not be loaded.</p>'; return; }
+        const chart = LightweightCharts.createChart(el, { autoSize: true,
+            layout: { background: { type: 'solid', color: P.card }, textColor: P.muted, fontFamily: 'Inter, sans-serif' },
+            grid: { vertLines: { color: P.grid }, horzLines: { color: P.grid } }, rightPriceScale: { borderColor: P.border },
+            timeScale: { borderColor: P.border }, crosshair: { mode: 0 }, localization: { priceFormatter: p => num(p) } });
+        charts.push(chart);
+        const candles = chart.addCandlestickSeries({ upColor: P.up, downColor: P.down, borderVisible: false, wickUpColor: P.up, wickDownColor: P.down });
+        candles.priceScale().applyOptions({ scaleMargins: { top: 0.06, bottom: 0.2 } });
+        const rows = c.chart.candles;
+        candles.setData(rows.map(([t, o, h, l, cl]) => ({ time: t, open: o, high: h, low: l, close: cl })));
+        const vol = chart.addHistogramSeries({ priceFormat: { type: 'volume' }, priceScaleId: 'vol', lastValueVisible: false, priceLineVisible: false });
+        vol.priceScale().applyOptions({ scaleMargins: { top: 0.84, bottom: 0 } });
+        vol.setData(rows.map(([t, o, h, l, cl, v]) => ({ time: t, value: v, color: cl >= o ? 'rgba(22,163,74,0.35)' : 'rgba(220,38,38,0.35)' })));
+        const lo = { lineWidth: 2, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false };
+        const up = chart.addLineSeries({ ...lo, color: P.up }), dn = chart.addLineSeries({ ...lo, color: P.down });
+        const st = c.chart.supertrend || [];
+        up.setData(st.map(([t, v, d]) => d === -1 ? { time: t, value: v } : { time: t }));
+        dn.setData(st.map(([t, v, d]) => d === 1 ? { time: t, value: v } : { time: t }));
+        const zz = chart.addLineSeries({ ...lo, lineWidth: 1, color: P.zz }), seen = new Set();
+        zz.setData((c.chart.zigzag || []).filter(([t]) => !seen.has(t) && seen.add(t)).map(([t, v]) => ({ time: t, value: v })));
+        if (c.ath && c.ath.prev_ath) candles.createPriceLine({ price: c.ath.prev_ath, color: P.blue, lineWidth: 1, lineStyle: 2, axisLabelVisible: true, title: 'Prev ATH' });
+        const e = (c.funds || []).length ? (c.exit || {}) : {};
+        if (e.swing_low_eff) candles.createPriceLine({ price: e.swing_low_eff, color: P.amber, lineWidth: 1, lineStyle: 1, axisLabelVisible: true, title: 'Swing low' });
+        chart.timeScale().fitContent();
+        const box = document.getElementById('ohlc'), byTime = new Map(rows.map(r => [r[0], r]));
+        const show = t => { const r = byTime.get(t) || rows[rows.length - 1]; if (!r) return;
+            box.innerHTML = `${day(r[0])} · O ${num(r[1])} H ${num(r[2])} L ${num(r[3])} C <b class="${r[4] >= r[1] ? 'up' : 'dn'}">${num(r[4])}</b>`; };
+        show(null);
+        chart.subscribeCrosshairMove(p => show(p && p.time ? (typeof p.time === 'string' ? p.time
+            : `${p.time.year}-${String(p.time.month).padStart(2, '0')}-${String(p.time.day).padStart(2, '0')}`) : null));
+    }
+    function opts(P, labels, monthTicks, first) {
+        const x = { color: P.muted, autoSkip: true, maxTicksLimit: monthTicks ? 6 : 12, maxRotation: 0 };
+        if (monthTicks) x.callback = (v, i) => fmtMon(labels[i]);
+        return { responsive: true, maintainAspectRatio: false, animation: first && !reduce ? { duration: 500 } : false,
+                 interaction: { mode: 'index', intersect: false }, plugins: { legend: { display: false } },
+                 scales: { x: { ticks: x, grid: { display: false } }, y: { ticks: { color: P.muted }, grid: { color: P.grid } } } };
+    }
+    function drawRs(c, P, first) {
+        const el = document.getElementById('rsChart'); if (!el || !window.Chart) return;
+        const labels = c.rs_chart.map(p => p[0]), vals = c.rs_chart.map(p => p[1]), high = Math.max(...vals);
+        const o = opts(P, labels, true, first);
+        o.plugins.tooltip = { callbacks: { title: it => day(labels[it[0].dataIndex]) } };
+        charts.push(new Chart(el, { type: 'line', options: o, data: { labels, datasets: [
+            { label: 'RS', data: vals, borderColor: P.navy, borderWidth: 1.8, pointRadius: 0 },
+            { label: `High ${num(high)}`, data: labels.map(() => high), borderColor: P.muted, borderDash: [6, 4], borderWidth: 1, pointRadius: 0 },
+            { label: 'Base 100', data: labels.map(() => 100), borderColor: P.border, borderDash: [2, 3], borderWidth: 1, pointRadius: 0 }] } }));
+    }
+    function barsChart(el, P, labels, values, latest, line, lineLabel, first) {
+        const o = opts(P, labels, false, first);
+        o.plugins.tooltip = { callbacks: { label: it => `${it.dataset.label}: ${pnum(it.raw)}` } };
+        const sets = [{ type: 'bar', label: 'Net profit', data: values, borderRadius: 3, order: 2,
+                        backgroundColor: values.map((v, i) => i === latest ? (v < 0 ? P.down : P.navy) : (v < 0 ? P.neg : P.soft)) }];
+        if (line !== null && line !== undefined) sets.push({ type: 'line', label: `${lineLabel} ${pnum(line)}`, data: labels.map(() => line),
+            borderColor: P.muted, borderDash: [6, 4], borderWidth: 1.2, pointRadius: 0, order: 1 });
+        charts.push(new Chart(el, { type: 'bar', options: o, data: { labels, datasets: sets } }));
+    }
+    function drawProfit(c, P, first) {
+        const p = c.profit; if (!window.Chart) return;
+        const q = document.getElementById('qChart'), a = document.getElementById('aChart');
+        if (q && p.quarters.length) { const v = p.quarters.slice(-12);
+            barsChart(q, P, v.map((_, i) => { const b = v.length - 1 - i; return b === 0 ? 'Latest' : `${b}Q`; }), v, v.length - 1, p.best_earlier_q, 'Best earlier quarter', first); }
+        if (a && (p.years.length || p.ttm !== null)) { const v = p.years.slice(), l = v.map((_, i) => { const b = v.length - 1 - i; return b === 0 ? 'Last FY' : `FY−${b}`; });
+            if (p.ttm !== null && p.ttm !== undefined) { l.push('TTM'); v.push(p.ttm); }
+            barsChart(a, P, l, v, p.ttm !== null && p.ttm !== undefined ? v.length - 1 : -1, p.peak_fy, 'Best FY', first); }
+    }
+    function drawCharts(first) {
+        if (!CARD || CARD.error) return;
+        destroyCharts();
+        const P = palette();
+        drawPrice(CARD, P);
+        if (CARD.rs_chart && CARD.rs_chart.length) drawRs(CARD, P, first);
+        if (CARD.kind === 'stock' && CARD.profit) drawProfit(CARD, P, first);
+    }
+
+    function render() {
+        const box = document.getElementById('card'), c = CARD;
+        destroyCharts();
+        if (c.error) { box.innerHTML = `<div class="lv-note bad">${esc(c.error)}</div>`; return; }
+        band(c);
+        // Skeleton handoff: each section fades in where its placeholder was, one after another.
+        const parts = [`<div class="grid-2">${checksCard(c)}${scoreCard(c)}</div>`, exitCard(c), chartsHtml(c), facts(c)].filter(Boolean);
+        box.innerHTML = parts.map((h, i) => `<div class="lv-in" style="animation-delay:${i * 60}ms">${h}</div>`).join('');
+        document.title = `${c.symbol} · Stock Detail`;
+        drawCharts(true);
+    }
+    new MutationObserver(() => { if (CARD) drawCharts(false); })
+        .observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+    const rb = document.getElementById('btnRefresh');
+    if (rb) rb.addEventListener('click', () => load(true));
+    load(false);
+}
+</script>
+{% endblock %}

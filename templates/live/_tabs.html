@@ -1,0 +1,31 @@
+{# Tab bar inside the navy band of every Turtle Live page (public and logged-in).
+   The read-only view has no Stock Detail, no search and no Settings. A div, not
+   <nav>: base.html styles every nav as a glass card. #}
+<div class="lv-tabs" role="navigation" aria-label="Turtle Live pages">
+    <a href="{{ tabs.scanner }}" class="{{ 'on' if tab == 'scanner' else '' }}">⚡ Live ATH Scanner</a>
+    <a href="{{ tabs.radar }}" class="{{ 'on' if tab == 'radar' else '' }}">🎯 Exit Radar</a>
+    {% if tabs.stock %}<a href="{{ tabs.stock }}" class="{{ 'on' if tab == 'stock' else '' }}">🔎 Stock Detail</a>{% endif %}
+    {% if tabs.funds %}<a href="{{ tabs.funds }}">📊 Fund Review</a>{% endif %}
+    <a href="{{ tabs.how }}" class="{{ 'on' if tab == 'how' else '' }}">❓ How it works</a>
+    {% if tabs.settings %}<a href="{{ tabs.settings }}" class="{{ 'on' if tab == 'settings' else '' }}">⚙️ Settings</a>{% endif %}
+    {% if tabs.stock %}
+    <form class="lv-search" id="lvSearch" role="search" onsubmit="event.preventDefault(); lvGo();">
+        <button type="button" aria-label="Open a stock" id="lvSearchBtn">🔍</button>
+        <input id="lvSearchIn" placeholder="Symbol" aria-label="Symbol" autocomplete="off" maxlength="20">
+    </form>
+    <script>
+        (() => {
+            const box = document.getElementById('lvSearch'), inp = document.getElementById('lvSearchIn');
+            const open = () => { box.classList.add('open'); setTimeout(() => inp.focus(), 60); };
+            const close = () => { box.classList.remove('open'); inp.value = ''; };
+            window.lvGo = () => {
+                const s = inp.value.trim().toUpperCase().replace(/\.NS$/, '');
+                if (s) location.href = {{ tabs.stock | tojson }} + '/' + encodeURIComponent(s);
+            };
+            document.getElementById('lvSearchBtn').addEventListener('click', () => box.classList.contains('open') ? (inp.value ? lvGo() : close()) : open());
+            inp.addEventListener('keydown', e => { if (e.key === 'Escape') close(); });
+            inp.addEventListener('blur', () => setTimeout(() => { if (document.activeElement !== inp && !inp.value) close(); }, 150));
+        })();
+    </script>
+    {% endif %}
+</div>

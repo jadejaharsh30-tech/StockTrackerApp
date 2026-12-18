@@ -104,12 +104,8 @@ def get_correct_eod_price(ticker, log_date):
         return None
     except Exception: return None
 
-def get_investment_category(ath_outperformance, ath_profit, idx_type):
-    if ath_outperformance == 'Y':
-        if ath_profit == 'Y': return "FUND", ""
-        elif idx_type == 'FNO': return "PROP", ""
-        else: return "NO ENTRY", "Index is not 'FNO'"
-    else: return "NO ENTRY", "ATH OP is 'N'"
+# Category and GO/WAIT rules are shared with app.py — see trade_rules.py.
+from trade_rules import get_investment_category, rounding_flag, final_trigger, WATCHLIST_REMARKS
 
 def perform_archive_for_user(user_id, log_date, conn):
     log_date_str = log_date.strftime("%Y-%m-%d")
@@ -126,17 +122,14 @@ def perform_archive_for_user(user_id, log_date, conn):
         eod_price = get_correct_eod_price(symbol, log_date)
         if eod_price:
             category, final_remark = ("NO ENTRY", "New, add to Profit Mgr.") if not stock['ath_profit'] else get_investment_category(stock['ath_outperformance'], stock['ath_profit'], stock['idx_type'])
-            final_trigger = 'WAIT'
-            is_tracked = category in ['FUND', 'PROP']
-            if is_tracked:
-                price_gt_rounding = 'Y' if eod_price > stock['rounding'] else 'N'
-                if stock['is_green_candle'] == 'Y' and price_gt_rounding == 'Y' and stock['is_close_above_ath'] == 'Y':
-                    final_trigger = "GO"; final_remark = ""
-                elif price_gt_rounding == 'N': final_remark = "Rounding > CMP"
-            if final_trigger == 'GO': conn.execute("DELETE FROM watchlist WHERE user_id = ? AND symbol = ?", (user_id, symbol))
-            elif final_remark in ["Rounding > CMP", "ATH Profit is 'N'", "ATH OP is 'N'"]:
+            # Same rule as the dashboard: scan-added rows carry the scan's
+            # Close > ATH, hand-added rows compare the EOD price with rounding.
+            trigger, final_remark = final_trigger(
+                category, stock, rounding_flag(stock, eod_price), final_remark)
+            if trigger == 'GO': conn.execute("DELETE FROM watchlist WHERE user_id = ? AND symbol = ?", (user_id, symbol))
+            elif final_remark in WATCHLIST_REMARKS:
                 conn.execute('INSERT INTO watchlist (user_id, symbol, reason) VALUES (?, ?, ?) ON CONFLICT(user_id, symbol) DO UPDATE SET reason=excluded.reason', (user_id, symbol, final_remark))
-            log_data = (user_id, log_date_str, symbol, eod_price, stock['rounding'], stock['stop_loss'], category, final_trigger, final_remark)
+            log_data = (user_id, log_date_str, symbol, eod_price, stock['rounding'], stock['stop_loss'], category, trigger, final_remark)
             conn.execute('INSERT INTO historical_log (user_id, log_date, symbol, eod_price, rounding_price, stop_loss, category, final_trigger, remarks) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)', log_data)
     conn.commit()
 

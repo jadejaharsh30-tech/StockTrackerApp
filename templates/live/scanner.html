@@ -1,0 +1,233 @@
+{% extends "base.html" %}
+{% block title %}Live ATH Scanner{% endblock %}
+{% block content %}
+{% include 'live/_theme.html' %}
+<div class="live-page">
+<style>
+    /* Three groups, three cards: a coloured band on top of each, space between them, columns lined up. */
+    .lv-groups table.lt { table-layout: fixed; min-width: 1060px; margin-bottom: 20px; }
+    .lv-groups table.lt:last-child { margin-bottom: 0; }
+    .lv-groups table.lt td:first-child { overflow: hidden; text-overflow: ellipsis; }
+    .lv-groups tr.band th { background: var(--gb); color: var(--g); padding: 12px 14px 10px; border-bottom: 1px solid var(--border-color);
+                            box-shadow: inset 0 4px 0 var(--g);
+                            font: 700 1.08rem Newsreader, Georgia, serif; text-align: left; }
+    .lv-groups .gd { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: var(--g); margin-right: 9px; vertical-align: 1px; }
+    .lv-groups .gn { display: inline-block; min-width: 22px; padding: 0 8px; margin-left: 9px; border-radius: 999px; text-align: center;
+                     font: 700 0.78rem/1.6 Inter, sans-serif; color: #fff; background: var(--g); vertical-align: 2px; }
+    .lv-groups .g-go { --g: var(--ok); --gb: var(--ok-bg); }
+    .lv-groups .g-wait { --g: var(--warn); --gb: var(--warn-bg); }
+    .lv-groups .g-no { --g: var(--text-muted); --gb: var(--hover-bg); }
+    .lv-groups tr.none td { color: var(--text-muted); font-size: 0.86rem; padding: 14px; }
+
+    /* Hits by industry, under the counts; the flag for list stocks that can't be scanned. */
+    .lv-inds { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 12px; font-size: 0.8rem; color: #c7d2ea; }
+    .lv-inds:empty { display: none; }
+    .lv-inds b { color: #fff; margin-left: 4px; font-variant-numeric: tabular-nums; }
+    .lv-nums .miss b { color: var(--amber); }
+
+    /* Phones: the same three groups as compact cards instead of the wide tables. Hidden on wider screens. */
+    .lv-ph { display: none; }
+    @media (max-width: 700px) {
+        .lv-groups { display: none; }
+        .lv-ph { display: block; }
+        .lv-ph .g-go { --g: var(--ok); --gb: var(--ok-bg); }
+        .lv-ph .g-wait { --g: var(--warn); --gb: var(--warn-bg); }
+        .lv-ph .g-no { --g: var(--text-muted); --gb: var(--hover-bg); }
+        .lv-ph .pg { background: var(--card-bg); border: 1px solid var(--border-color); border-radius: 14px; overflow: hidden; margin-bottom: 16px; }
+        .lv-ph .pg-h { background: var(--gb); color: var(--g); padding: 11px 12px 9px; box-shadow: inset 0 4px 0 var(--g);
+                       border-bottom: 1px solid var(--border-color); font: 700 1.05rem Newsreader, Georgia, serif; }
+        .lv-ph .gd { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: var(--g); margin-right: 8px; vertical-align: 1px; }
+        .lv-ph .gn { display: inline-block; min-width: 22px; padding: 0 8px; margin-left: 8px; border-radius: 999px; text-align: center;
+                     font: 700 0.78rem/1.6 Inter, sans-serif; color: #fff; background: var(--g); vertical-align: 2px; }
+        .lv-ph a.pc { display: block; padding: 10px 12px; border-bottom: 1px solid var(--border-color); color: inherit; text-decoration: none; }
+        .lv-ph a.pc:last-child { border-bottom: 0; }
+        .lv-ph a.pc.held { background: var(--held-bg); box-shadow: inset 3px 0 0 var(--amber); }
+        .lv-ph .r { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+        .lv-ph .r + .r { margin-top: 3px; }
+        .lv-ph .sym { font-weight: 700; font-size: 0.95rem; }
+        .lv-ph .sc { font-weight: 700; font-size: 0.9rem; }
+        .lv-ph .px { font-size: 0.86rem; font-variant-numeric: tabular-nums; color: var(--text-muted); }
+        .lv-ph .px b { color: var(--text-color); font-weight: 600; }
+        .lv-ph .cat { font-size: 0.82rem; white-space: nowrap; }
+        .lv-ph .cks { display: flex; gap: 5px; flex-wrap: wrap; margin-top: 7px; }
+        .lv-ph .cks i { font-style: normal; font-size: 0.72rem; font-weight: 600; padding: 1px 6px; border-radius: 6px;
+                        background: var(--hover-bg); color: var(--text-muted); }
+        .lv-ph .cks i.y { background: var(--ok-bg); color: var(--ok); }
+        .lv-ph .none { padding: 14px 12px; color: var(--text-muted); font-size: 0.86rem; }
+    }
+</style>
+{% if public %}
+<div class="public-bar"><span><b>Turtle Wealth</b></span><span>Read-only</span></div>
+{% endif %}
+<header class="lv-band">
+    {% include 'live/_tabs.html' %}
+    <div class="lv-dateline" id="dateline"></div>
+    <h2 class="lv-head" id="headline">Live ATH Scanner</h2>
+    <div class="lv-nums" id="nums"></div>
+    <div class="lv-inds" id="inds" title="Today's ATH hits by industry (NSE)"></div>
+</header>
+<div id="problem"></div>
+<div class="lv-wrap" id="table"></div>
+</div>
+
+<script>
+{
+    const { esc, num, signed, longDay, stamp } = LV;
+    const STOCK_BASE = {{ stock_base | tojson }};
+    const STATE_URL = {{ state_url | tojson }};
+    let STATE = {{ state | tojson }};
+    let shownRunId, before = null;          // before: the rows of the run on screen, for marking what changed
+
+    const CHECKS = [['close_gt_ath', 'Closing', 'Close above the previous all-time high'],
+                    ['ath_outperformance', 'ATH RS', 'RS against the Nifty 500 at its high'],
+                    ['profit_ttm_ath', 'ATH TTM', 'TTM profit at or above the best financial year'],
+                    ['profit_qtr_ath', 'ATH Qtr', "Latest quarter's profit at its all-time high"]];
+    const score = r => CHECKS.filter(([k]) => r[k] === 'Y').length;
+    // Stock, Prev ATH, Close, vs ATH, the four checks, Score, Candle, Category (%, the same in every group's card)
+    const COL_WIDTHS = [31, 8, 8, 7.5, 6.5, 6.5, 6.5, 6.5, 5.5, 5.5, 8.5];
+    // The group already says GO / Waiting / No entry, so the row only names the category.
+    const signal = r => r.trigger === 'GO' ? ['sig-go', r.category]
+        : r.category && r.category !== 'NO ENTRY' ? ['sig-wait', r.category] : ['sig-no', '—'];
+
+    function groups(s) {
+        const sec = s.sections, seen = new Set();
+        const go = [...(sec.go_fund || []), ...(sec.go_prop || [])].filter(r => !seen.has(r.symbol) && seen.add(r.symbol))
+            .sort((a, b) => a.symbol.localeCompare(b.symbol));
+        const byScore = rows => [...rows].sort((a, b) => (score(b) - score(a)) || a.symbol.localeCompare(b.symbol));
+        return [['GO now', go, 'go'], ['Waiting', byScore(sec.at_ath || []), 'wait'], ['No entry', byScore(sec.no_entry || []), 'no']];
+    }
+
+    function check(r, k, tip) {
+        const v = r[k], was = before && before[r.symbol] ? before[r.symbol][k] : v;
+        const mark = v === 'Y' ? (was !== 'Y' && before && before[r.symbol] ? '<span class="lv-fill">✓</span>' : '✓') : v === 'N' ? '—' : '·';
+        return `<td class="${v === 'Y' ? 'ck' : 'cx'}" title="${esc(tip)}">${mark}</td>`;
+    }
+
+    function rowHtml(r, showNames) {
+        const prev = before ? before[r.symbol] : null;
+        const isNew = before && !prev;
+        const held = (r.funds || []).length > 0;
+        let stock = `<a class="tk" href="${STOCK_BASE}/${encodeURIComponent(r.symbol)}">${esc(r.symbol)}</a>`;
+        for (const f of (r.funds || [])) stock += `<span class="lv-fb ${esc(f)}" title="Held in ${esc(f)}">${esc(f)}</span>`;
+        if (r.fno) stock += '<span class="lv-fb FNO" title="F&O stock">F&amp;O</span>';
+        if (showNames) stock += `<span class="lv-co">${esc(r.name)}</span>`;
+        const moved = prev && prev.ltp !== r.ltp;
+        const close = moved ? `<span class="lv-roll">${num(r.ltp)}</span>` : num(r.ltp);
+        const sc = score(r), scWas = prev ? score(prev) : sc;
+        const rsTip = r.current_rs !== null && r.current_rs !== undefined
+            ? `RS ${num(r.current_rs)} vs its high ${num(r.ath_rs)} over ${r.rs_window} sessions` : 'RS not available';
+        const [cls, text] = signal(r);
+        return `<tr class="${held ? 'held' : ''} ${isNew ? 'lv-new' : ''}">
+            <td>${stock}</td>
+            <td class="num">${num(r.trigger_price)}</td>
+            <td class="num ${moved ? (r.ltp > prev.ltp ? 'lv-flash-up' : 'lv-flash-dn') : ''}">${close}</td>
+            <td class="num ${r.pct_vs_ath >= 0 ? 'up' : 'dn'}">${signed(r.pct_vs_ath)}</td>
+            ${check(r, 'close_gt_ath', `Close ${num(r.ltp)} vs previous ATH ${num(r.trigger_price)}`)}
+            ${check(r, 'ath_outperformance', rsTip)}
+            ${check(r, 'profit_ttm_ath', CHECKS[2][2])}
+            ${check(r, 'profit_qtr_ath', CHECKS[3][2])}
+            <td class="num"><b class="${sc !== scWas ? 'lv-pop' : ''}">${sc}/4</b></td>
+            <td class="mid ${r.green_candle === 'Y' ? 'up' : 'dn'}" title="Close vs previous close ${num(r.prev_close)}">${r.green_candle === 'Y' ? '▲' : '▼'}</td>
+            <td><span class="${cls}" title="${esc(r.remark || '')}">${esc(text)}</span></td></tr>`;
+    }
+
+    // Phone card: the row's figures on three short lines, the four checks as ✓/— tags.
+    function phoneCard(r) {
+        let badges = '';
+        for (const f of (r.funds || [])) badges += `<span class="lv-fb ${esc(f)}">${esc(f)}</span>`;
+        if (r.fno) badges += '<span class="lv-fb FNO">F&amp;O</span>';
+        const [cls, text] = signal(r);
+        const cks = CHECKS.map(([k, l]) => `<i class="${r[k] === 'Y' ? 'y' : ''}">${r[k] === 'Y' ? '✓' : r[k] === 'N' ? '—' : '·'} ${l}</i>`).join('');
+        return `<a class="pc ${(r.funds || []).length ? 'held' : ''}" href="${STOCK_BASE}/${encodeURIComponent(r.symbol)}">
+            <div class="r"><span><span class="sym">${esc(r.symbol)}</span>${badges}</span><span class="sc">${score(r)}/4</span></div>
+            <div class="r"><span class="px"><b>${num(r.ltp)}</b> <span class="${r.pct_vs_ath >= 0 ? 'up' : 'dn'}">${signed(r.pct_vs_ath)}</span> vs ${num(r.trigger_price)}</span>
+                <span class="cat"><span class="${r.green_candle === 'Y' ? 'up' : 'dn'}" title="Candle">${r.green_candle === 'Y' ? '▲' : '▼'}</span>${cls === 'sig-no' ? '' : ` <span class="${cls}">${esc(text)}</span>`}</span></div>
+            <div class="cks">${cks}</div></a>`;
+    }
+
+    function renderTable(s) {
+        const box = document.getElementById('table');
+        if (!s.run) { box.innerHTML = '<div class="lv-empty">First scan at 09:15.</div>'; before = null; return; }
+        const all = groups(s).flatMap(g => g[1]);
+        // Company names only when every stock has one; otherwise symbols alone.
+        const showNames = all.length > 0 && all.every(r => r.name);
+        const head = `<tr><th>Stock</th><th class="num">Prev ATH</th><th class="num">Close</th><th class="num">vs ATH</th>
+            ${CHECKS.map(([, l, t]) => `<th class="mid" title="${esc(t)}">${l}</th>`).join('')}<th class="num">Score</th><th class="mid">Candle</th><th>Category</th></tr>`;
+        // One card per group, always all three (an empty one says so), columns lined up across them.
+        const cols = '<colgroup>' + COL_WIDTHS.map(w => `<col style="width:${w}%">`).join('') + '</colgroup>';
+        box.innerHTML = '<div class="lv-groups">' + groups(s).map(([title, rows, key], i) => `<table class="lt g-${key}">${cols}<thead>
+            <tr class="band"><th colspan="11"><span class="gd"></span>${esc(title)}<span class="gn">${rows.length}</span></th></tr>
+            ${i === 0 ? head : ''}</thead><tbody>${rows.length ? rows.map(r => rowHtml(r, showNames)).join('')
+                : '<tr class="none"><td colspan="11">None right now</td></tr>'}</tbody></table>`).join('') + '</div>'
+            + '<div class="lv-ph">' + groups(s).map(([title, rows, key]) => `<div class="pg g-${key}">
+                <div class="pg-h"><span class="gd"></span>${esc(title)}<span class="gn">${rows.length}</span></div>
+                ${rows.length ? rows.map(phoneCard).join('') : '<div class="none">None right now</div>'}</div>`).join('') + '</div>';
+        before = Object.fromEntries(all.map(r => [r.symbol, r]));
+    }
+
+    function headline(s) {
+        const run = s.run, c = s.counts;
+        if (!run) return 'Live ATH Scanner';
+        const live = s.market_phase === 'open' && !run.previous_session;
+        const go = groups(s)[0][1].length;
+        if (!c.hits) return `No ATH hits${live ? ' yet' : ''}`;
+        return go ? `${go} GO${live ? ' now' : ' at the close'}` : `No GO${live ? ' yet' : ''}`;
+    }
+
+    let nextAt = null;
+    function ring() {
+        if (!nextAt) return '';
+        const left = Math.max(0, Math.min(1, (nextAt - Date.now() / 1000) / 900));
+        return `<svg class="lv-ring" viewBox="0 0 16 16" aria-hidden="true"><circle class="tr" cx="8" cy="8" r="6"/><circle class="lf" cx="8" cy="8" r="6" style="stroke-dashoffset:${(37.7 * (1 - left)).toFixed(1)}"/></svg>`;
+    }
+    function renderBand(s) {
+        const run = s.run;
+        let pills = s.market_phase === 'open' ? '<span class="lv-pill open"><span class="lv-dot"></span>Market open</span>' : '<span class="lv-pill">Market closed</span>';
+        if (run && run.previous_session) pills += '<span class="lv-pill">Previous session</span>';
+        else if (run && run.quality === 'provisional') pills += '<span class="lv-pill" title="After 15:30 Yahoo\'s price may not yet be NSE\'s official close.">Provisional</span>';
+        if (s.running) pills += `<span class="lv-pill busy" title="${esc(s.running.message)}">↻ Updating</span>`;
+        nextAt = s.next_run && s.next_run.today ? Date.parse(s.next_run.at.replace(' ', 'T') + '+05:30') / 1000 : null;
+        const when = run ? `<b>${run.session_date ? longDay(run.session_date) : ''}</b> · ${(run.finished_at || '').slice(11, 16)}` : '';
+        const next = s.next_run ? ` · ${s.next_run.today ? `${ring()} next ${s.next_run.at.slice(11, 16)}` : `next ${stamp(s.next_run.at)}`}` : '';
+        document.getElementById('dateline').innerHTML = pills + `<span>${when}${next}</span>`;
+        document.getElementById('headline').textContent = headline(s);
+        const c = s.counts, v = x => run ? x : '–';
+        const scanTip = s.scan_list ? `Profit Manager stocks on the ${s.scan_list.name} list (${s.scan_list.size} stocks)` : 'Profit Manager stocks';
+        document.getElementById('nums').innerHTML = `<div title="${esc(scanTip)}"><b>${v(run && run.universe_size)}</b>scanned</div><div><b>${v(c.hits)}</b>at ATH</div>
+            <div class="ac"><b>${v(c.go)}</b>GO</div><div><b>${v(c.held)}</b>held</div>`
+            + (s.scan_list && s.scan_list.missing ? `<div class="miss" title="${esc(`On the ${s.scan_list.name} list but not in Profit Manager, so they have no previous ATH and can't be scanned. Add them to Profit Manager to scan them.`)}"><b>⚠ ${s.scan_list.missing}</b>not in Profit Manager</div>` : '');
+        const inds = s.industries || [], TOP = 8;
+        document.getElementById('inds').innerHTML = inds.slice(0, TOP).map(([n, k]) => `<span>${esc(n)}<b>${k}</b></span>`).join('')
+            + (inds.length > TOP ? `<span title="${esc(inds.slice(TOP).map(([n, k]) => `${n} ${k}`).join(' · '))}">+${inds.length - TOP} more</span>` : '');
+        const p = s.problem;
+        document.getElementById('problem').innerHTML = !p ? '' : p.status === 'no_data'
+            ? `<div class="lv-note">${p.holiday ? 'Market holiday' : 'No prices yet today'}: showing the last results.</div>`
+            : p.status === 'failed' ? `<div class="lv-note bad" title="${esc(p.message)}">${(p.at || '').slice(11, 16)} update failed: showing the last results.</div>` : '';
+    }
+
+    function render(s) {
+        renderBand(s);
+        const id = s.run ? s.run.id : null;
+        if (id !== shownRunId) {
+            if (shownRunId === undefined) before = null;   // first paint: nothing to compare with
+            shownRunId = id;
+            renderTable(s);
+        }
+    }
+
+    let pollTimer = null;
+    async function poll() {
+        try {
+            const res = await fetch(STATE_URL, { cache: 'no-store' });
+            if (res.ok) { STATE = await res.json(); render(STATE); }
+        } catch (e) { /* keep showing what we have */ }
+        clearTimeout(pollTimer);
+        pollTimer = setTimeout(poll, STATE && STATE.running ? 10000 : 60000);
+    }
+    render(STATE);
+    pollTimer = setTimeout(poll, STATE && STATE.running ? 10000 : 60000);
+    // keep the ring to the next update moving between polls
+    setInterval(() => { if (nextAt) { const r = document.querySelector('#dateline .lv-ring'); if (r) r.outerHTML = ring(); } }, 10000);
+}
+</script>
+{% endblock %}

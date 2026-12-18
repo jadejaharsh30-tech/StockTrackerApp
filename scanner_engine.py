@@ -757,6 +757,136 @@ def resync_ath_baselines(tickers, progress_callback=None, user_id=None, only_bro
     return {'checked': total, 'updated': updated, 'failed': failed}
 
 
+def _symbol_frame(data, yf_sym):
+    """One ticker's columns from a yf.download frame, multi- or single-ticker."""
+    if isinstance(data.columns, pd.MultiIndex):
+        if yf_sym not in data.columns.get_level_values(1):
+            return None
+        return data.xs(yf_sym, axis=1, level=1)
+    return data
+
+
+def detect_ath_hits(tickers, ath_map, on_batch=None):
+    """
+    Phase 2 of the ATH scan: which tickers' latest daily high reached their
+    previous ATH. Shared by the EOD scanner (run_full_scan) and the Live ATH
+    Scanner (turtle_live), so both apply exactly the same rule.
+
+    Pure: reads prices and the baselines passed in, writes nothing.
+
+    Returns (potential_hits, unresolved, session_date):
+      potential_hits  {symbol: {'High', 'Close', 'PrevClose', 'TriggerPrice', 'Date'}}
+      unresolved      symbols that have prices but no usable baseline
+      session_date    the latest bar date seen (datetime.date), or None
+    on_batch(i, n_batches) is called before each download batch.
+    """
+    batches = [tickers[i:i + BATCH_SIZE] for i in range(0, len(tickers), BATCH_SIZE)]
+    potential_hits = {}
+    unresolved = []
+    session_date = None
+
+    for i, batch in enumerate(batches):
+        if on_batch:
+            on_batch(i, len(batches))
+        yf_symbols = [f"{s}.NS" for s in batch]
+        try:
+            # period="5d" to ensure we have "yesterday's close" even on Mondays/Holidays
+            data = yf.download(yf_symbols, period="5d", interval="1d", auto_adjust=False, progress=False)
+            if data.empty:
+                continue
+
+            for symbol in batch:
+                try:
+                    frame = _symbol_frame(data, f"{symbol}.NS")
+                    if frame is None:
+                        continue
+                    high_series = frame['High'].dropna()
+                    close_series = frame['Close'].dropna()
+                    if high_series.empty or close_series.empty:
+                        continue
+
+                    live_high = float(high_series.iloc[-1])
+                    live_close = float(close_series.iloc[-1])
+                    # Previous close (for Green Candle)
+                    prev_close = float(close_series.iloc[-2]) if len(close_series) >= 2 else live_close
+                    bar_date = pd.Timestamp(close_series.index[-1]).date()
+                    if session_date is None or bar_date > session_date:
+                        session_date = bar_date
+
+                    # Fast Filter: Compare against previous_ath from ath_tracking_table
+                    current_ath = ath_map.get(symbol, 0.0)
+
+                    # No usable baseline (sync failed — typically a renamed or
+                    # delisted ticker). Any price beats 0, so without this guard
+                    # the symbol is reported as an ATH hit with trigger price 0
+                    # on every single scan.
+                    if current_ath <= 0:
+                        unresolved.append(symbol)
+                        continue
+
+                    if round(live_high, 2) >= round(current_ath, 2):
+                        potential_hits[symbol] = {
+                            'High': live_high,
+                            'Close': live_close,
+                            'PrevClose': prev_close,
+                            'TriggerPrice': current_ath,  # previous_ath == trigger price
+                            'Date': bar_date,
+                        }
+                except Exception:
+                    continue
+        except Exception as e:
+            logger.error(f"Batch download failed: {e}")
+
+    return potential_hits, unresolved, session_date
+
+
+def analyse_hits(potential_hits, nifty_series, on_hit=None):
+    """
+    Phase 3 of the ATH scan: green candle, close above ATH and RS outperformance
+    for each hit. Shared by the EOD and Live scanners. Pure: writes nothing.
+
+    on_hit(i, n_hits, symbol) is called before each hit is analysed.
+    """
+    results = []
+    if not potential_hits:
+        return results
+
+    # Batch Fetch 1y history for all hits to avoid 1-by-1 overhead
+    hit_symbols = list(potential_hits.keys())
+    yf_hit_symbols = [f"{s}.NS" for s in hit_symbols]
+    try:
+        # auto_adjust=False by deliberate choice — see calculate_rs_outperformance.
+        hist_data = yf.download(yf_hit_symbols, period="1y", interval="1d", auto_adjust=False, progress=False)
+    except Exception as e:
+        logger.error(f"Batch history fetch failed: {e}")
+        hist_data = pd.DataFrame()
+
+    for i, symbol in enumerate(hit_symbols):
+        try:
+            live_candle = potential_hits[symbol]
+            if on_hit:
+                on_hit(i, len(hit_symbols), symbol)
+
+            # Extract history for this specific ticker from the batch
+            history_closes = None
+            if not hist_data.empty:
+                frame = _symbol_frame(hist_data, f"{symbol}.NS")
+                if frame is not None:
+                    history_closes = frame['Close'].dropna()
+                    history_closes.index = pd.to_datetime(history_closes.index).normalize()
+
+            result = calculate_single_ticker(
+                symbol, live_candle, nifty_series,
+                trigger_price=live_candle['TriggerPrice'],
+                history_closes=history_closes  # Pass pre-fetched history
+            )
+            if result:
+                results.append(result)
+        except Exception as e:
+            logger.error(f"Analysis failed for {symbol}: {e}")
+    return results
+
+
 def annotate_profit_flags(results, tolerance_pct=0.0, user_id=None, criterion='D'):
     """
     Phase 4: attach Dual/Growth profit classification to each scan result.
@@ -863,70 +993,12 @@ def run_full_scan(tickers, progress_callback=None, user_id=None, profit_toleranc
         if progress_callback: progress_callback(0, total, f"Error: {e}")
         return results
 
-    # ── Phase 2: Fast ATH Filtering via batch download ──
-    # Group into batches of 50 for fast batch download
-    batches = [tickers[i:i + BATCH_SIZE] for i in range(0, total, BATCH_SIZE)]
-    
-    potential_hits = {}  # symbol -> live_candle_dict
-    unresolved = []      # symbols with no usable baseline
-
-    for i, batch in enumerate(batches):
-        processed_count = int(i * BATCH_SIZE * PHASE2_SHARE)
-        update_status(processed_count, total, f"Batch {i+1}/{len(batches)}: Downloading prices...")
-
-        # Add .NS suffix for batch download
-        yf_symbols = [f"{s}.NS" for s in batch]
-        
-        try:
-            # period="5d" to ensure we have "yesterday's close" even on Mondays/Holidays
-            data = yf.download(yf_symbols, period="5d", interval="1d", auto_adjust=False, progress=False)
-            
-            if data.empty: continue
-
-            for symbol in batch:
-                yf_sym = f"{symbol}.NS"
-                try:
-                    # Extract High/Close using MultiIndex handling
-                    if isinstance(data.columns, pd.MultiIndex):
-                        if yf_sym not in data.columns.get_level_values(1): continue
-                        
-                        high_series = data['High'][yf_sym].dropna()
-                        close_series = data['Close'][yf_sym].dropna()
-                    else:
-                        # Single-ticker batch fallback
-                        high_series = data['High'].dropna()
-                        close_series = data['Close'].dropna()
-
-                    if high_series.empty or close_series.empty: continue
-                    
-                    live_high = float(high_series.iloc[-1])
-                    live_close = float(close_series.iloc[-1])
-                    
-                    # Previous close (for Green Candle)
-                    prev_close = float(close_series.iloc[-2]) if len(close_series) >= 2 else live_close
-
-                    # Fast Filter: Compare against previous_ath from ath_tracking_table
-                    current_ath = ath_map.get(symbol, 0.0)
-
-                    # No usable baseline (sync failed — typically a renamed or
-                    # delisted ticker). Any price beats 0, so without this guard
-                    # the symbol is reported as an ATH hit with trigger price 0
-                    # on every single scan.
-                    if current_ath <= 0:
-                        unresolved.append(symbol)
-                        continue
-
-                    if round(live_high, 2) >= round(current_ath, 2):
-                        potential_hits[symbol] = {
-                            'High': live_high,
-                            'Close': live_close,
-                            'PrevClose': prev_close,
-                            'TriggerPrice': current_ath  # previous_ath == trigger price
-                        }
-                except:
-                    continue
-        except Exception as e:
-            logger.error(f"Batch download failed: {e}")
+    # ── Phase 2: Fast ATH filtering via batch download ──
+    potential_hits, unresolved, _session = detect_ath_hits(
+        tickers, ath_map,
+        on_batch=lambda i, n: update_status(
+            int(i * BATCH_SIZE * PHASE2_SHARE), total,
+            f"Batch {i+1}/{n}: Downloading prices..."))
 
     # ── Phase 3: In-depth 4-strategy analysis for potential hits ──
     total_hits = len(potential_hits)
@@ -940,45 +1012,11 @@ def run_full_scan(tickers, progress_callback=None, user_id=None, profit_toleranc
                   f"Detected {total_hits} potential hits. Analyzing (Batch Fetching History)...")
 
     if total_hits > 0:
-        # Batch Fetch 1y history for all hits to avoid 1-by-1 overhead
-        hit_symbols = list(potential_hits.keys())
-        yf_hit_symbols = [f"{s}.NS" for s in hit_symbols]
-        try:
-            # auto_adjust=False by deliberate choice — see calculate_rs_outperformance.
-            hist_data = yf.download(yf_hit_symbols, period="1y", interval="1d", auto_adjust=False, progress=False)
-        except Exception as e:
-            logger.error(f"Batch history fetch failed: {e}")
-            hist_data = pd.DataFrame()
-
-        for i, symbol in enumerate(hit_symbols):
-            try:
-                live_candle = potential_hits[symbol]
-                update_status(
-                    phase3_base + int(total * PHASE3_SHARE * (i + 1) / max(total_hits, 1)),
-                    total, f"Analyzing {symbol} ({i+1}/{total_hits})")
-                
-                # Extract history for this specific ticker from the batch
-                history_closes = None
-                if not hist_data.empty:
-                    yf_sym = f"{symbol}.NS"
-                    if isinstance(hist_data.columns, pd.MultiIndex):
-                        if yf_sym in hist_data.columns.get_level_values(1):
-                            history_closes = hist_data['Close'][yf_sym].dropna()
-                    else:
-                        history_closes = hist_data['Close'].dropna()
-                    
-                    if history_closes is not None:
-                        history_closes.index = pd.to_datetime(history_closes.index).normalize()
-
-                result = calculate_single_ticker(
-                    symbol, live_candle, nifty_series, 
-                    trigger_price=live_candle['TriggerPrice'],
-                    history_closes=history_closes # Pass pre-fetched history
-                )
-                if result:
-                    results.append(result)
-            except Exception as e:
-                logger.error(f"Analysis failed for {symbol}: {e}")
+        results = analyse_hits(
+            potential_hits, nifty_series,
+            on_hit=lambda i, n, symbol: update_status(
+                phase3_base + int(total * PHASE3_SHARE * (i + 1) / max(n, 1)),
+                total, f"Analyzing {symbol} ({i+1}/{n})"))
     else:
         update_status(phase3_base, total, "No potential hits detected.")
 

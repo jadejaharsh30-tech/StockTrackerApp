@@ -19,7 +19,6 @@ from fundamental_analysis import get_stock_fundamentals # Import fundamental ana
 from analytics_engine import get_portfolio_allocation, calculate_portfolio_metrics, get_turtle_metrics, calculate_sector_scores, calculate_risk_metrics # Import analytics helper
 from alerts_manager import get_user_alerts, create_alert, delete_alert, check_alerts # Import alerts helper
 from scoring_engine import ScoringEngine # Import new scoring engine
-from market_stats import MarketStats # Checklist 3 Backend
 from data_manager import DataManager
 import logging
 
@@ -58,16 +57,18 @@ def score_color(score):
 
 def text_color(score):
     """Returns a CSS color based on score for text (darker colors for readability). Used in Analytics templates."""
+    # Theme variables defined on the Analytics page (lighter in dark mode), with
+    # the original light-mode colours as fallbacks anywhere they aren't defined.
     try:
         score = float(score or 0)
     except (TypeError, ValueError):
-        return '#666666'
+        return 'var(--an-muted, #666666)'
     if score >= 70:
-        return '#2E7D32'  # Dark Green
+        return 'var(--an-green, #2E7D32)'  # Dark Green
     elif score >= 40:
-        return '#EF6C00'  # Dark Amber
+        return 'var(--an-amber, #EF6C00)'  # Dark Amber
     else:
-        return '#C62828'  # Dark Red
+        return 'var(--an-red, #C62828)'  # Dark Red
 
 @app.context_processor
 def inject_template_helpers():
@@ -115,6 +116,29 @@ def get_db():
     conn.execute('PRAGMA journal_mode=WAL')  # Allow concurrent reads+writes
     return conn
 
+def _add_column_if_missing(cursor, table, column, decl):
+    """Idempotent ALTER TABLE, so an existing database upgrades itself on startup."""
+    existing = {row[1] for row in cursor.execute(f'PRAGMA table_info({table})')}
+    if existing and column not in existing:
+        cursor.execute(f'ALTER TABLE {table} ADD COLUMN {column} {decl}')
+
+def upgrade_schema():
+    """
+    Column additions that must exist before any route runs.
+
+    create_tables() only runs under `python app.py`; on PythonAnywhere the app
+    is imported by the WSGI file and create_tables() never runs. Anything a
+    route depends on therefore has to be applied here, at import. Read-only
+    unless a column is actually missing, so it is cheap on every start.
+    """
+    conn = get_db()
+    try:
+        cursor = conn.cursor()
+        _add_column_if_missing(cursor, 'stocks', 'source', 'TEXT')
+        conn.commit()
+    finally:
+        conn.close()
+
 def create_tables():
     conn = get_db()
     cursor = conn.cursor()
@@ -128,6 +152,10 @@ def create_tables():
             FOREIGN KEY (user_id) REFERENCES users (id)
         )
     ''')
+    # Where a dashboard row came from: 'scan' (Add Selected on the ATH scanner)
+    # or NULL for hand-added. Scan rows carry the scan's Close > ATH verdict as
+    # their CMP > Rounding test instead of re-testing it against the live price.
+    _add_column_if_missing(cursor, 'stocks', 'source', 'TEXT')
     cursor.execute('''
         CREATE TABLE IF NOT EXISTS profit_tracker (
             id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, symbol TEXT NOT NULL,
@@ -318,13 +346,9 @@ def get_live_prices_cache(symbols, cache_expiry_minutes=5):
     data = data_manager.get_prices(symbols, max_age_seconds=cache_expiry_minutes*60)
     return data
 
-# Logic is the same, but the source of the 'ath_outperformance' data will change
-def get_investment_category(ath_outperformance, ath_profit, idx_type):
-    if ath_outperformance == 'Y':
-        if ath_profit == 'Y': return "FUND", ""
-        elif idx_type == 'FNO': return "PROP", ""
-        else: return "NO ENTRY", "Index is not 'FNO'"
-    else: return "NO ENTRY", "ATH OP is 'N'"
+# Category and GO/WAIT rules live in trade_rules.py, shared with daily_tasks.py.
+from trade_rules import (get_investment_category, TRACKED_CATEGORIES,
+                         rounding_flag, final_trigger)
 
 def get_holding_details(symbol, user_id):
     """Fast version of holding details using DataManager."""
@@ -741,27 +765,20 @@ def dashboard():
             processed_stocks.append(display_stock)
             continue
         category, base_remarks = get_investment_category(stock['ath_outperformance'], stock['ath_profit'], stock['idx_type'])
-        final_remark = base_remarks
-        final_trigger = 'WAIT'
         cmp = live_data['price']
-        price_gt_rounding, risk = 'N/A', 'N/A'
-        if cmp != 'N/A':
-            price_gt_rounding = 'Y' if cmp > stock['rounding'] else 'N'
-            if stock['stop_loss'] and stock['stop_loss'] > 0:
-                risk = f"{round(((stock['stop_loss'] / cmp) - 1) * 100, 2)}%"
-            is_tracked = category in ['FUND', 'PROP']
-            if is_tracked:
-                if (stock['is_green_candle'] == 'Y' and price_gt_rounding == 'Y' and stock['is_close_above_ath'] == 'Y'):
-                    final_trigger = "GO"
-                    final_remark = ""
-                elif price_gt_rounding == 'N':
-                    final_remark = "Rounding > CMP"
+        risk = 'N/A'
+        if cmp != 'N/A' and stock['stop_loss'] and stock['stop_loss'] > 0:
+            risk = f"{round(((stock['stop_loss'] / cmp) - 1) * 100, 2)}%"
+        # Scan-added rows carry the scan's Close > ATH here; hand-added rows
+        # compare the live CMP with their rounding level (see trade_rules).
+        price_gt_rounding = rounding_flag(stock, cmp)
+        trigger, final_remark = final_trigger(category, stock, price_gt_rounding, base_remarks)
         display_stock.update({
             'cmp': cmp,
             'category': category,
             'price_gt_rounding': price_gt_rounding,
             'risk': risk,
-            'final_trigger': final_trigger,
+            'final_trigger': trigger,
             'remarks': final_remark
         })
         processed_stocks.append(display_stock)
@@ -840,6 +857,7 @@ def add_stock():
                   result_date or 'Not Announced'))
 
         conn.commit()
+        seed_missing_baselines_async()  # new Profit Manager stocks get ATH baselines in the background
 
         # --- ADD TO DAILY STOCKS TRACKER ---
         stop_loss = request.form.get('stop_loss')
@@ -898,6 +916,7 @@ def add_stock_ajax():
                 VALUES (?, ?, ?, ?, ?)
             ''', (current_user.id, symbol, ath_profit, idx_type, result_date))
         conn.commit()
+        seed_missing_baselines_async()  # new Profit Manager stocks get ATH baselines in the background
         stop_loss = data.get('stop_loss')
         stock_data = (current_user.id, symbol, float(data['rounding']), float(stop_loss) if stop_loss else None,
                       ath_outperformance, data['is_green_candle'], data['is_close_above_ath'])
@@ -905,27 +924,22 @@ def add_stock_ajax():
         conn.commit()
         # Fetch the new stock row data
         category, base_remarks = get_investment_category(ath_outperformance, ath_profit, idx_type)
-        final_remark = base_remarks
-        final_trigger = 'WAIT'
-        price_gt_rounding, risk = 'N/A', 'N/A'
-        if cmp:
-            price_gt_rounding = 'Y' if cmp > float(data['rounding']) else 'N'
-            if stop_loss and float(stop_loss) > 0:
-                risk = f"{round(((float(stop_loss) / cmp) - 1) * 100, 2)}%"
-            is_tracked = category in ['FUND', 'PROP']
-            if is_tracked:
-                if (data['is_green_candle'] == 'Y' and price_gt_rounding == 'Y' and data['is_close_above_ath'] == 'Y'):
-                    final_trigger = "GO"
-                    final_remark = ""
-                elif price_gt_rounding == 'N':
-                    final_remark = "Rounding > CMP"
+        risk = 'N/A'
+        if cmp and stop_loss and float(stop_loss) > 0:
+            risk = f"{round(((float(stop_loss) / cmp) - 1) * 100, 2)}%"
+        # Added through the form, so this is a hand-added row: live CMP vs rounding.
+        manual_row = {'source': None, 'rounding': float(data['rounding']),
+                      'is_green_candle': data['is_green_candle'],
+                      'is_close_above_ath': data['is_close_above_ath']}
+        price_gt_rounding = rounding_flag(manual_row, cmp or 'N/A')
+        trigger, final_remark = final_trigger(category, manual_row, price_gt_rounding, base_remarks)
         new_row = {
             'symbol': symbol,
             'cmp': cmp or 'N/A',
             'category': category,
             'price_gt_rounding': price_gt_rounding,
             'risk': risk,
-            'final_trigger': final_trigger,
+            'final_trigger': trigger,
             'remarks': final_remark,
             'rounding': data['rounding'],
             'stop_loss': stop_loss,
@@ -1631,13 +1645,16 @@ def go_list():
         if not stock['ath_profit']: continue
         # CHANGED: Pass the dynamic ath_outperformance value
         category, _ = get_investment_category(stock['ath_outperformance'], stock['ath_profit'], stock['idx_type'])
-        cmp = get_live_price(stock['symbol'])
-        if cmp:
-            price_gt_rounding = 'Y' if cmp > stock['rounding'] else 'N'
-            if category in ['FUND', 'PROP'] and stock['is_green_candle'] == 'Y' and price_gt_rounding == 'Y' and stock['is_close_above_ath'] == 'Y':
-                go_stock_data = dict(stock)
-                go_stock_data['category'] = category
-                go_stocks.append(go_stock_data)
+        if category not in TRACKED_CATEGORIES:
+            continue
+        # Scan-added rows decide from the scan's Close > ATH and need no live
+        # price; hand-added rows still compare the live CMP with their rounding.
+        cmp = None if rounding_flag(stock, None) != 'N/A' else get_live_price(stock['symbol'])
+        trigger, _ = final_trigger(category, stock, rounding_flag(stock, cmp))
+        if trigger == 'GO':
+            go_stock_data = dict(stock)
+            go_stock_data['category'] = category
+            go_stocks.append(go_stock_data)
     return render_template('go_list.html', stocks=go_stocks, active_page='go_list')
 
 @app.route('/history/<string:log_date>')
@@ -1786,6 +1803,7 @@ def upload_profits():
                     ath_profit=excluded.ath_profit, idx_type=excluded.idx_type, result_date=excluded.result_date
                     ''', (current_user.id, row['SYMBOL'], row['ATH_PROFIT'], row['INDEX_TYPE'], result_date))
             conn.commit()
+            seed_missing_baselines_async()  # new Profit Manager stocks get ATH baselines in the background
             conn.close()
             flash('Successfully uploaded and updated profit tracker.', 'success')
         except Exception as e: flash(f'Error processing Excel file: {e}', 'danger')
@@ -1851,8 +1869,16 @@ def toggle_profit_status(stock_id): # This function remains unchanged
 
 @app.route('/toggle-index-type/<int:stock_id>', methods=['POST'])
 @login_required
-def toggle_index_type(stock_id): # This function remains unchanged
+def toggle_index_type(stock_id):
     conn = get_db()
+    # Once an F&O list is uploaded it decides FNO/TM (enforced by a database
+    # trigger, see turtle_live/db.py), so a manual toggle would be reverted.
+    # Say so instead of appearing to work.
+    if fno_list_active(conn):
+        conn.close()
+        flash("FNO/TM now comes from the uploaded F&O list. Upload a new list under "
+              "Tools → Fund & F&O Lists to change it.", 'info')
+        return redirect(url_for('profit_manager'))
     stock = conn.execute('SELECT * FROM profit_tracker WHERE id = ? AND user_id = ?', (stock_id, current_user.id)).fetchone()
     if stock:
         new_status = 'TM' if stock['idx_type'] == 'FNO' else 'FNO'
@@ -2382,6 +2408,7 @@ def confirm_ath_profit_upload():
                     (current_user.id, 'ath_profit'))
         
         conn.commit()
+        seed_missing_baselines_async()  # new Profit Manager stocks get ATH baselines in the background
         flash(f'Successfully updated {updated_count} existing entries and created {created_count} new entries.', 'success')
         
     except Exception as e:
@@ -2394,20 +2421,8 @@ def confirm_ath_profit_upload():
 @app.route('/dashboard/turtle')
 @login_required
 def turtle_dashboard():
-    """Renders the Checklist 3 Turtle Research Terminal."""
-    kpi, sparklines, qualifiers = MarketStats.get_dashboard_data()
-    return render_template('turtle_dashboard.html', active_page='dashboard', kpi=kpi or {}, sparklines=sparklines, qualifiers=qualifiers)
-
-@app.route('/run_market_scan', methods=['POST'])
-@login_required
-def run_market_scan():
-    """Manually triggers the daily market stats calculation."""
-    try:
-        MarketStats.calculate_daily_stats()
-        flash('Daily Market Scan completed successfully.', 'success')
-    except Exception as e:
-        flash(f'Scan failed: {str(e)}', 'danger')
-    return redirect(url_for('turtle_dashboard'))
+    """The Turtle Dashboard was replaced by the Live ATH Scanner; old links land there."""
+    return redirect(url_for('live.scanner'))
 
 @app.route('/news')
 @login_required
@@ -2776,6 +2791,7 @@ def confirm_result_date_upload():
                     (current_user.id, 'result_date'))
         
         conn.commit()
+        seed_missing_baselines_async()  # new Profit Manager stocks get ATH baselines in the background
         flash(f'Successfully updated {updated_count} existing entries and created {created_count} new entries.', 'success')
         
     except Exception as e:
@@ -3137,9 +3153,9 @@ def update_ath_record():
         conn = get_db()
         conn.execute('''
             UPDATE ath_tracking_table 
-            SET previous_ath = ?, ath_date = ?, last_updated = ? 
+            SET previous_ath = ?, ath_date = ?, last_updated = ?, manual_edit_at = ? 
             WHERE symbol = ?
-        ''', (price, date, time.time(), symbol))
+        ''', (price, date, time.time(), time.time(), symbol))
         conn.commit()
         conn.close()
         
@@ -3170,9 +3186,9 @@ def bulk_update_ath():
             if symbol and price is not None and date:
                 conn.execute('''
                     UPDATE ath_tracking_table 
-                    SET previous_ath = ?, ath_date = ?, last_updated = ? 
+                    SET previous_ath = ?, ath_date = ?, last_updated = ?, manual_edit_at = ? 
                     WHERE symbol = ?
-                ''', (price, date, time.time(), symbol))
+                ''', (price, date, time.time(), time.time(), symbol))
         
         conn.commit()
         conn.close()
@@ -3185,126 +3201,14 @@ def bulk_update_ath():
     except Exception as e:
         return jsonify({'success': False, 'error': str(e)})
 
-# --- PMS REVIEW DASHBOARD ROUTES ---
+# --- FUND REVIEW ---
+# The old PMS Review page (and its /api/fund-review/* routes) is retired: Fund
+# Review (turtle_live/fund_review.py, /live/funds) replaces it. Its table,
+# fund_snapshots, is left in the database untouched. Old links land on the new page.
 @app.route('/fund-review')
 @login_required
 def fund_review():
-    """Render the PMS Review Dashboard integrated into the main app."""
-    return render_template('fund_review.html')
-
-@app.route('/api/fund-review/fetch-prices', methods=['POST'])
-@login_required
-def fetch_fund_prices():
-    """Fetch Close prices from yfinance for given symbols on a specific date."""
-    import yfinance as yf
-    from datetime import datetime, timedelta
-    
-    data = request.get_json()
-    if not data or 'symbols' not in data or 'date' not in data:
-        return jsonify({'error': 'Missing symbols or date'}), 400
-    
-    symbols = data['symbols']
-    target_date_str = data['date']  # "YYYY-MM-DD"
-    
-    try:
-        target_date = datetime.strptime(target_date_str, '%Y-%m-%d')
-    except ValueError:
-        return jsonify({'error': 'Invalid date format. Use YYYY-MM-DD'}), 400
-    
-    # Fetch a 7-day window around the target to handle weekends/holidays
-    start = (target_date - timedelta(days=5)).strftime('%Y-%m-%d')
-    end = (target_date + timedelta(days=2)).strftime('%Y-%m-%d')
-    
-    results = {}
-    errors = []
-    
-    # Add .NS suffix for NSE stocks
-    yf_symbols = [f"{s}.NS" for s in symbols]
-    
-    try:
-        df = yf.download(yf_symbols, start=start, end=end, group_by='ticker', progress=False)
-        
-        for i, sym in enumerate(symbols):
-            yf_sym = f"{sym}.NS"
-            try:
-                if len(yf_symbols) == 1:
-                    ticker_df = df
-                else:
-                    ticker_df = df[yf_sym]
-                
-                # Find the closest date on or before the target
-                valid = ticker_df[ticker_df.index <= target_date_str + ' 23:59:59']
-                if not valid.empty:
-                    close_val = valid['Close'].iloc[-1]
-                    results[sym] = round(float(close_val), 2)
-                else:
-                    errors.append(sym)
-            except Exception:
-                errors.append(sym)
-    except Exception as e:
-        return jsonify({'error': f'yfinance download failed: {str(e)}'}), 500
-    
-    return jsonify({'prices': results, 'errors': errors})
-
-@app.route('/api/fund-review/snapshots', methods=['GET', 'POST'])
-@login_required
-def manage_fund_snapshots():
-    """API for managing PMS Review snapshots in the database."""
-    conn = get_db()
-    
-    if request.method == 'GET':
-        fund_filter = request.args.get('fund', 'all')
-        if fund_filter == 'all':
-            rows = conn.execute(
-                'SELECT id, fund, review_date, period, data_json, created_at FROM fund_snapshots WHERE user_id = ? ORDER BY review_date DESC, created_at DESC',
-                (current_user.id,)
-            ).fetchall()
-        else:
-            rows = conn.execute(
-                'SELECT id, fund, review_date, period, data_json, created_at FROM fund_snapshots WHERE user_id = ? AND fund = ? ORDER BY review_date DESC, created_at DESC',
-                (current_user.id, fund_filter)
-            ).fetchall()
-        
-        return jsonify([dict(row) for row in rows])
-
-    elif request.method == 'POST':
-        data = request.get_json()
-        if not data or 'fund' not in data or 'review_date' not in data:
-            return jsonify({'error': 'Invalid payload'}), 400
-            
-        try:
-            # Upsert logic essentially - if a snapshot for the exact day exists, overwrite it, else insert newly
-            existing = conn.execute(
-                'SELECT id FROM fund_snapshots WHERE user_id = ? AND fund = ? AND review_date = ? AND period = ?',
-                (current_user.id, data['fund'], data['review_date'], data.get('period', 'weekly'))
-            ).fetchone()
-            
-            if existing:
-                conn.execute(
-                    'UPDATE fund_snapshots SET data_json = ?, created_at = CURRENT_TIMESTAMP WHERE id = ?',
-                    (data['data_json'], existing['id'])
-                )
-            else:
-                conn.execute(
-                    'INSERT INTO fund_snapshots (user_id, fund, review_date, period, data_json) VALUES (?, ?, ?, ?, ?)',
-                    (current_user.id, data['fund'], data['review_date'], data.get('period', 'weekly'), data['data_json'])
-                )
-            conn.commit()
-            return jsonify({'status': 'success'})
-        except Exception as e:
-            return jsonify({'error': str(e)}), 500
-
-@app.route('/api/fund-review/snapshots/<int:snap_id>', methods=['DELETE'])
-@login_required
-def delete_fund_snapshot(snap_id):
-    """Delete a specific PMS Review snapshot."""
-    conn = get_db()
-    try:
-        conn.execute('DELETE FROM fund_snapshots WHERE id = ? AND user_id = ?', (snap_id, current_user.id))
-        conn.commit()
-        return jsonify({'status': 'success'})
-    except Exception as e:
-        return jsonify({'error': str(e)}), 500
+    return redirect(url_for('live.fund_review'))
 
 # --- NEW ATH SCANNER (4-Strategy) ROUTES ---
 
@@ -3368,6 +3272,9 @@ def eod_promote():
             return jsonify({'status': 'warning', 'message': 'No symbols provided for promotion.'})
 
         promoted = promote_ath_eod(symbols)
+        # Tells the morning job the user has decided this session's baselines,
+        # so it won't promote the hits they chose not to.
+        record_eod_sync()
         return jsonify({'status': 'success', 'message': f'EOD Sync complete. {promoted} stocks promoted.'})
     except Exception as e:
         return jsonify({'status': 'error', 'message': f'EOD Sync failed: {str(e)}'})
@@ -3388,7 +3295,34 @@ def get_scanner_results():
     ?scope=tracked (default) is the Scanner View universe; ?scope=custom is the
     uploaded universe. They live in separate tables, so each survives the other.
     """
-    return jsonify(get_scan_results(_scan_scope()))
+    rows = get_scan_results(_scan_scope())
+    _attach_categories(rows, current_user.id)
+    return jsonify(rows)
+
+
+def _attach_categories(rows, user_id):
+    """
+    Add the dashboard category each hit would get if added now: the scan's
+    ATH O.P. combined with the CURRENT Profit Manager flag and FNO/TM value.
+    Read at request time, so it reflects an Apply Profit Flag or a new F&O list
+    without re-scanning. Symbols not in Profit Manager get no category.
+    """
+    if not rows:
+        return
+    conn = get_db()
+    try:
+        tracker = {r['symbol']: (r['ath_profit'], r['idx_type']) for r in conn.execute(
+            'SELECT symbol, ath_profit, idx_type FROM profit_tracker WHERE user_id = ?', (user_id,))}
+    finally:
+        conn.close()
+    for row in rows:
+        if row['symbol'] not in tracker:
+            row['category'], row['category_reason'] = None, 'Not in Profit Manager'
+            continue
+        ath_profit, idx_type = tracker[row['symbol']]
+        row['category'], row['category_reason'] = get_investment_category(
+            row.get('ath_outperformance'), ath_profit, idx_type)
+        row['idx_type'] = idx_type
 
 @app.route('/api/scanner/upload-universe', methods=['POST'])
 @login_required
@@ -3717,11 +3651,13 @@ def bulk_add_portfolio():
             green_candle = entry.get('green_candle', '')
             close_gt_ath = entry.get('close_gt_ath', '')
             
-            # Insert into stocks table (rounding = trigger_price)
+            # Insert into stocks table (rounding = trigger_price). source='scan'
+            # makes the dashboard use the scan's Close > ATH as its CMP > Rounding
+            # test, instead of re-testing the same level against the live price.
             conn.execute(
                 '''INSERT INTO stocks 
-                   (user_id, symbol, rounding, stop_loss, ath_outperformance, is_green_candle, is_close_above_ath) 
-                   VALUES (?, ?, ?, ?, ?, ?, ?)''',
+                   (user_id, symbol, rounding, stop_loss, ath_outperformance, is_green_candle, is_close_above_ath, source) 
+                   VALUES (?, ?, ?, ?, ?, ?, ?, 'scan')''',
                 (
                     current_user.id, symbol,
                     float(trigger_price),
@@ -3751,9 +3687,19 @@ def bulk_add_portfolio():
 @app.route('/turtle-research')
 @login_required
 def turtle_research():
-    """Redirects legacy route to new Turtle Terminal."""
-    return redirect(url_for('turtle_dashboard'))
+    """Legacy route; the Turtle pages were replaced by the Live ATH Scanner."""
+    return redirect(url_for('live.scanner'))
 
+
+# --- SCHEMA UPGRADES + TURTLE LIVE MODULE ---
+# Both run at import, not under __main__, because PythonAnywhere imports this
+# file through its WSGI config and never executes the __main__ block.
+upgrade_schema()
+from turtle_live import bp as turtle_live_bp, ensure_tables as turtle_live_ensure_tables
+from turtle_live.lists import fno_list_active
+from turtle_live.baselines import record_eod_sync, seed_missing_baselines_async
+turtle_live_ensure_tables()
+app.register_blueprint(turtle_live_bp)
 
 # --- INITIATE APP ---
 if __name__ == '__main__':

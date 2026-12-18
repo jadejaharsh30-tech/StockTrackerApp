@@ -21,7 +21,7 @@ flowchart LR
     REVIEW -->|"Bulk Add to Tracker"| STOCKS[("stocks<br/>(today's daily tracker)")]
     PT -.joined by symbol.-> STOCKS
 
-    STOCKS --> TRIGGER["get_investment_category()<br/>+ GO/WAIT rule<br/>(duplicated in app.py & daily_tasks.py)"]
+    STOCKS --> TRIGGER["get_investment_category()<br/>+ GO/WAIT rule<br/>(trade_rules.py, one copy)"]
     TRIGGER --> DASH["/dashboard, /go-list"]
     TRIGGER --> ARCHIVE["Daily Archive<br/>daily_tasks.perform_archive_for_user<br/>(cron via run_pa.sh, or /manual-archive)"]
     ARCHIVE --> HIST[("historical_log")]
@@ -31,7 +31,14 @@ flowchart LR
         FA["/fundamental-analysis<br/>fundamental_analysis.py + ScoringEngine"]
     end
     FA --> SCOREHIST[("scoring_history")]
-    SCOREHIST --> TURTLE["Turtle Dashboard<br/>market_stats.py<br/>(populated by /run_market_scan)"]
+    PT --> LIVE["Live ATH Scanner /live/<br/>turtle_live (every 15 min)<br/>same detection as the EOD scan"]
+    ATT -.baselines, read only.-> LIVE
+    LIVE --> LIVEDB[("live_runs<br/>live_results")]
+    FUNDS[("fund_holdings")] --> RADAR["Exit Radar /live/radar<br/>daily 08:00, Supertrend + Zig Zag"]
+    RADAR --> RADARDB[("radar_runs<br/>radar_results")]
+    LIVE -.symbol links.-> CARD["Stock Detail /live/stock/SYMBOL<br/>scanner + radar rules,<br/>4-pillar score, no AI text"]
+    RADAR -.symbol links.-> CARD
+    FA -.4-pillar score.-> CARD
     SCOREHIST -.only if ath_tracker.db is<br/>separately seeded.-> SECTORDB[("ath_tracker.db<br/>sector_scores etc.")]
     SECTORDB --> SECTORS["/sectors pages<br/>(read-only via SectorAnalytics)"]
 ```
@@ -50,11 +57,12 @@ Within `tracker.db`, table creation is itself scattered across `init_base_tables
 
 ## 3. Navigation map
 
-The nav bar (`templates/base.html`) groups every workflow below into three menus plus auth:
+The nav bar (`templates/base.html`) groups every workflow below into four menus plus Dashboard and auth:
 
-- **Research**: Turtle Dashboard, Sector Analytics, Fundamental Analysis, Deep Analytics (Sector), News Feed, Results Calendar
-- **Portfolio**: Portfolio, Watchlist, Profit Manager, Trade History, Performance, PMS Review
-- **Trading Tools**: GO List (Breakouts), ATH Scanner, Price Alerts
+- **Live**: ⚡ Live ATH Scanner (replaced the Turtle Dashboard), 🎯 Exit Radar, 🔎 Stock Detail, 📊 Fund Review (§8.8; replaced PMS Review). The Turtle Live pages (§8); their How it works and Settings pages are only in those pages' own tab bar, by the user's choice.
+- **Research**: Sector Analytics, Fundamental Analysis, Deep Analytics (Sector), News Feed, Results Calendar
+- **Portfolio** (My Wealth): Portfolio, Watchlist, Profit Manager, Trade History, Performance
+- **Trading Tools** (Tools): GO List (Breakouts), ATH Scanner, 📋 Fund & F&O Lists, Price Alerts
 
 `/` itself is not a page — it just redirects to `/login`. The home page after login is `/dashboard`.
 
@@ -66,24 +74,28 @@ The nav bar (`templates/base.html`) groups every workflow below into three menus
 ### 4.2 Daily Tracker & GO List (`stocks` table)
 The operational core. `/dashboard` LEFT JOINs `stocks` with `profit_tracker` (by symbol+user) and batch-fetches live prices via `get_live_prices_cache()` → `DataManager` (5-min cache). Adding a stock (`/add`, `/add_stock_ajax`) validates the ticker, upserts a `profit_tracker` row if missing, then inserts into `stocks` (rounding, stop_loss, ath_outperformance, is_green_candle, is_close_above_ath — these three flags are entered by hand, not computed by the app itself here).
 
-Every row is classified by the same rule, computed inline wherever it's needed (dashboard, GO List, archive) — **not** a shared/importable function, and duplicated verbatim between `app.py` and `daily_tasks.py`:
+Every row is classified by the same rule, which lives in one place, **`trade_rules.py`**, imported by `app.py` (dashboard, AJAX add, GO List) and `daily_tasks.py` (archive). It used to be duplicated verbatim in both files and re-typed in four places:
 
 ```
 category, remark = get_investment_category(ath_outperformance, ath_profit, idx_type)
   ath_outperformance != 'Y'                                   → NO ENTRY ("ATH OP is 'N'")
-  ath_outperformance == 'Y' and ath_profit == 'Y'             → FUND    (idx_type irrelevant)
+  ath_outperformance == 'Y' and ath_profit == 'Y' and FNO     → FUND + PROP
+  ath_outperformance == 'Y' and ath_profit == 'Y' and not FNO → FUND
   ath_outperformance == 'Y' and ath_profit != 'Y' and FNO     → PROP
   ath_outperformance == 'Y' and ath_profit != 'Y' and not FNO → NO ENTRY ("Index is not 'FNO'")
 
-ATH outperformance is the hard gate — nothing enters without it. ath_profit == 'Y'
-promotes to FUND on its own; FNO-only names fall back to PROP.
+ATH outperformance is the hard gate — nothing enters without it. A stock with
+profit at ATH that is also F&O qualifies for both desks (FUND + PROP).
 
-is_tracked = category in (FUND, PROP)
-price_gt_rounding = cmp > rounding
+is_tracked = category in (FUND, PROP, FUND + PROP)
+price_gt_rounding = scan's is_close_above_ath   if the row came from the ATH scan
+                    cmp > rounding               if the row was added by hand
 final_trigger = "GO" if is_tracked and is_green_candle=='Y'
                         and price_gt_rounding and is_close_above_ath=='Y'
                 else "WAIT"
 ```
+
+FNO/TM (`idx_type`) comes from the uploaded F&O list once one exists (§8.2).
 
 `/go-list` re-runs this filter (recomputed inline again, a third copy of the same conditional) to show only the `GO` subset, fetching live prices one-by-one rather than batched. Deleting from the daily tracker (`/delete`, `/delete-all`, `/delete-selected`) never touches `profit_tracker` — the cascade only goes the other direction (see 4.3).
 
@@ -128,8 +140,8 @@ Both are backed by `scanner_status.py`'s `ScannerStatusManager`, which persists 
 
 The **checklist** (`fundamental_checklist` table: `analysis_status`, `fund_allocation`, `breakout_status`) is a separate manual tracking log surfaced as a tab on `/portfolio` — it doesn't trigger or read scoring itself.
 
-### 4.9 Turtle Dashboard
-`/dashboard/turtle` reads pre-computed market breadth (`market_stats_history`) and top-50 ranked stocks (`stock_analytics_snapshot`) via `MarketStats.get_dashboard_data()`. That data only exists after someone manually triggers `/run_market_scan`, which runs `MarketStats.calculate_daily_stats()`: iterates every distinct symbol in `stocks`, pulls 1y history, computes RS return/ATH proximity/200DMA breadth/trend state, joins in the latest `scoring_history` score, and upserts both tables — including a market "regime" label (BULLISH/BEARISH/NEUTRAL) from 200DMA breadth and ATH proximity thresholds. `/turtle-research` is a bare redirect to this same page (legacy alias).
+### 4.9 Turtle Dashboard (replaced)
+Replaced by the **Live ATH Scanner** (§8.4). `/dashboard/turtle` and the legacy `/turtle-research` alias both redirect to `/live/`; the template and the manual `/run_market_scan` route are gone. The dashboard used to read market breadth (`market_stats_history`) and a top-50 ranking (`stock_analytics_snapshot`) that only existed after someone ran `/run_market_scan` (`MarketStats.calculate_daily_stats()`). `market_stats.py` and those two tables are left in place but nothing writes or reads them any more.
 
 ### 4.10 Sector Analytics
 `/sectors`, `/sectors/<name>`, `/sectors/export/csv`, `/api/sector-scatter-data` all **read** `sector_scores`/`sector_risk_metrics`/`sector_company_contributions` from `ath_tracker.db` via `SectorAnalytics` (see §2). The **write/compute** side (`compute_sector_scores()` — market-cap and equal-weighted sector aggregation of `scoring_history`; `compute_risk_metrics()` — beta/alpha/volatility/Sharpe/VaR against sector NSE indices like `^CNXFIN`/`^NSEBANK`) is only ever called from the standalone `setup_sector_analytics.py` script, run manually and disconnected from the live app's request cycle. The `sector_alerts` table exists in the schema (`init_sector_db.py`) but has no read/write code path anywhere — unimplemented.
@@ -137,8 +149,8 @@ The **checklist** (`fundamental_checklist` table: `analysis_status`, `fund_alloc
 ### 4.11 Deep Analytics (`/analytics`)
 A distinct, on-request, user-scoped alternative to 4.9/4.10: builds a universe from the user's `watchlist` + `profit_tracker` + `holdings` (capped to 20 symbols), scores each fresh via `get_stock_fundamentals()` (no DB caching of the aggregate), and aggregates sector scores in-memory via `analytics_engine.calculate_sector_scores()` — a third, independent reimplementation of "sector aggregation," parallel to but not sharing code with `SectorAnalytics.compute_sector_scores()`. Advances/declines "breadth" here is currently **hardcoded** (`{'advances': 1250, 'declines': 850}`), and `calculate_portfolio_metrics()` is an explicit stub returning fixed placeholder values.
 
-### 4.12 PMS Fund Review
-`/fund-review` renders a mostly client-side tool (`static/js/fund_review.js`) tracking two named funds' weekly relative-strength/price tables against Nifty. The backend only provides two things: `/api/fund-review/fetch-prices` (batch `yfinance` lookup to auto-fill a price cell for a given date, not persisted) and `/api/fund-review/snapshots` (CRUD on `fund_snapshots`, keyed `(user_id, fund, review_date, period)`). A "snapshot" is a full immutable JSON blob of the entire review state at that moment — there's no server-side diffing; the "Trends" tab fetches ≥2 snapshots and charts them client-side.
+### 4.12 PMS Fund Review (retired)
+The old `/fund-review` tool (two funds' weekly RS/price tables typed in by hand, snapshots in `fund_snapshots`) was retired at the user's request; the user never used it. `/fund-review` now redirects to **Fund Review** (§8.8), its routes, template and `static/` files are gone, and the `fund_snapshots` table is left in the database untouched.
 
 ### 4.13 Price Alerts
 `/alerts` creates rows (`symbol`, `target_price`, `condition` = `'ABOVE'`/`'BELOW'`) via `alerts_manager.create_alert()`. Critically, **alerts are only ever evaluated on page load of `/alerts` itself** — `check_alerts()` (per-symbol uncached `yfinance` lookup) is called nowhere else in the codebase: no scheduler, no `daily_tasks.py` hook, no background job. There is no notification mechanism beyond an inline banner shown if you happen to be looking at that page when a threshold is crossed.
@@ -845,3 +857,527 @@ TradingView chart and count bars back to the latest one:
 Do it on a **full-history** stock during **live market hours**. A short listing
 anchors on its own first bar, where a one-bar difference moves everything, and a
 post-market run cannot distinguish a window error from a stale after-hours bar.
+
+## 8. Turtle Live: Live ATH Scanner, Exit Radar, Stock Detail and Fund Review
+
+A team-facing module inspired by a colleague's Streamlit app
+(`ath-screener-turtlewealth.streamlit.app`), built into this app rather than
+copied. Its code lives in `turtle_live/` (blueprint `live`, prefix `/live`,
+templates in `templates/live/`). It owns its routes, templates and tables, and
+from the rest of the app imports only `scanner_engine` (shared detection and
+analysis, baseline seeding) and `trade_rules`; everything else goes through
+`tracker.db`. Moving it to its own web app later means taking those two modules
+along, not a rewrite. The
+colleague's shared source zip was an older, partial version (three conditions,
+ATH on close, no profit check); only its design was reused: a morning job
+rebuilds stores from history, and a 15-minute job compares live prices to them.
+
+Everything below was agreed with the user; record changes here.
+
+### 8.1 Hosting and access
+- PythonAnywhere **Beginner** plan, kept as is: one web app, no always-on tasks,
+  scheduler at most daily. So the module lives inside this app.
+- Public pages are **read-only, no login, behind an unguessable token in the
+  URL**. Uploads, manual runs and overrides need the logged-in app.
+- **Everything runs on its own** (the user's requirement: nothing manual). One
+  clock, `jobs.tick()`, starts whatever is due (§8.7). The schedule (GitHub
+  Actions, free for this public repo) calls `/live/cron/tick` every 15 minutes
+  with the scheduler key; every page view and poll calls the same tick, so an
+  open page keeps things moving if GitHub pauses the schedule (it does after 60
+  days without commits). Setup steps are handed to the user at the end of the build.
+- A run **keeps the previous results on screen until it completes**, then swaps.
+  Runs finishing after 15:30 are labelled provisional: Yahoo's price may not be
+  the official closing-auction close yet. The EOD scan stays the day's record.
+
+### 8.2 Lists (Phase 1, done)
+- **Fund holdings:** one workbook, sheets WM / GM / PM (WealthMantra,
+  GrowthMantra, ProfitMantra), symbols in column A; header row auto-detected;
+  each upload replaces all three funds; a workbook missing a fund is refused so it
+  can't wipe one. `CASH`/`LIQUIDCASE` = cash (never rated); `*BEES`/`*ETF*` = ETF.
+- **F&O list:** single source of truth for Profit Manager's FNO/TM, enforced by
+  database triggers (CLAUDE.md, Conventions). Monthly reminder strip after 30 days.
+- **Nifty Total Market list** (`tm_symbols`, ~750 stocks): NSE's constituents
+  file as it comes (the "Symbol" column is found by its header in the first five
+  rows, so company names in column A are never read as symbols), or symbols in
+  column A. Once uploaded, the Live ATH Scanner scans and shows only the Profit
+  Manager stocks on it (§8.4). Nothing else reads it: the EOD scanner, Profit
+  Manager, baselines and the radar are unchanged. The preview gives counts only
+  (how many would be scanned, how many list stocks aren't in Profit Manager, and
+  against the current list how many were added and removed), never the names of
+  the stocks that differ, by the user's choice, and warns when the file isn't
+  roughly 600–900 symbols. **List stocks missing from Profit Manager are flagged
+  (⚠ with a count) on the Lists card, in the preview and in the scanner's band
+  (logged in only)**: they have no previous ATH, so they can't be scanned. When
+  the file has NSE's "Industry" column, each stock's industry is stored with it
+  (`tm_symbols.industry`; 22 industries in the December 2026 file). It feeds the
+  scanner's hits-by-industry line and Stock Detail (§8.4, §8.6). No reminder
+  strip: the index changes twice a year.
+- All three: preview, then write on confirm. Page: `/live/lists`.
+
+### 8.3 Category changes (Phase 1, done)
+- `FUND + PROP` for a stock with profit at ATH that is also F&O: GO for both.
+  Dashboard, GO list, nightly archive, both calculators (show both sizings), and a
+  new Category column on the EOD scanner (from current Profit Manager values).
+- Scan-added dashboard rows carry the scan's Close > ATH as their CMP > Rounding
+  leg (`stocks.source = 'scan'`); hand-added rows keep the live check. Rows that
+  predate the change count as hand-added.
+- All of it lives in `trade_rules.py`, the one copy of these rules.
+
+### 8.4 Live ATH Scanner (Phase 2, done)
+Page `/live/` (Live → ⚡ Live ATH Scanner). It replaces the Turtle Dashboard
+entirely (§4.9). (`/turtle-research` was only ever a redirect to the Turtle
+Dashboard, not a separate page; it now redirects here too.)
+
+**What a run does** (`engine.execute_run`). The universe is the owner's Profit
+Manager list, cut to the stocks on the uploaded Nifty Total Market list once
+there is one (§8.2), so "scanned" on the page is that count and its tooltip
+gives the list's size. `state()` filters the stored rows by the list again when
+reading, so a list uploaded after a run applies at once (saving one in market
+hours also starts a fresh run). A list with no Profit Manager stock on it fails
+the run with that reason. Skipping the off-list stocks up front gives the same
+verdicts as scanning them and discarding them afterwards: each stock is judged
+on its own prices, baseline and RS against the Nifty 500 (the scratch test
+compares the two). Under the counts, one line gives today's hits by NSE
+industry, biggest first (`state()['industries']`; the first 8, the rest in a
+tooltip), and each row carries its `industry`. With no list, all of Profit Manager, as before. The
+run calls the EOD scanner's own functions, so the two cannot drift:
+`scanner_engine.detect_ath_hits` (Phase 2, latest daily high ≥ `previous_ath`),
+`analyse_hits` (Phase 3: green candle, close > ATH, RS against `^CRSLDX` with no
+fallback), and `annotate_profit_flags(criterion='D')` (Phase 4). `run_full_scan`
+was refactored onto the same two functions with no change in behaviour; checked
+offline by running the old and new versions on identical fake prices, which gave
+identical results, progress messages, downloads, baselines and saved rows. The
+live run writes only `live_runs` and `live_results`. It never writes baselines,
+`today_ath`, the EOD result tables, `scanner_state` or `scan_runs`.
+
+**Only today's candles are judged.** Before the first trade, on a holiday or at
+the weekend, Yahoo's latest bar is an earlier session's. Its high may already be
+the baseline, because EOD Sync or the morning job raised it from that same bar,
+so it would show as a hit that never triggered. A run that finds no bar dated
+today (IST) is stored as `no_data` and publishes nothing; the previous results
+stay up, marked "previous session". Individual hits whose bar is older than
+today (not traded yet, suspended, lagging) are dropped the same way.
+
+**Run lifecycle.** `try_start()` claims a run inside `BEGIN IMMEDIATE`, so two
+never overlap. Statuses: `running` → `done` | `failed` | `no_data`, plus
+`skipped` when an EOD scan or profit refresh holds `scanner_state` (any user,
+heartbeat within 30 min). A `running` row silent for 10 minutes (the worker
+restarted) is retired as `failed` by the next claim. `_publish()` writes every
+row and flips the run to `done` in one transaction. Readers show only the latest
+`done` run. Result rows are kept for the last 2 done runs, and the run log for
+14 days.
+
+**What starts a run:**
+| Trigger | Window | Skipped when |
+|---|---|---|
+| `schedule` (`POST /live/cron/scan`, scheduler key in `X-Live-Key` or `?key=`) | weekdays 09:15–16:30 IST (15-min grace for late GitHub calls) | a run finished < 10 min ago |
+| `view` (opening or polling either page) | weekdays 09:15–16:15 IST | results < 15 min old; a failed / `no_data` attempt < 5 min ago |
+| `manual` (Run Scan Now, logged in) | any time | never, except while another run or an EOD scan / profit refresh is running |
+
+For the first two, a `no_data` run after 10:00 means a probable market holiday:
+they back off for an hour (not for the day, in case Yahoo was only late). The
+cron route answers `202` at once (the run is in a thread) and records the call
+time (`last_cron_scan` / `last_cron_morning`), shown in the settings panel.
+`?force=1` on the cron URL skips the window and freshness checks.
+
+**Classification at read time** (`engine._classify`). Category comes from the
+owner's **current** Profit Manager values, so a change there shows up without a
+rescan. GO uses `trade_rules.final_trigger` with the scan's own Close > ATH as
+the rounding leg (the trigger price is the rounding level, as for scan-added
+dashboard rows). Sections: GO now FUND, GO now PROP (`FUND + PROP` in both), At
+ATH not triggered (tradeable category, no GO), No entry. Each row carries fund
+badges (WM, GM, PM order) and an F&O badge, plus ⚠️ when the Profit Manager flag
+disagrees with the profit scan.
+
+**Owner.** The scheduled scan covers one user's Profit Manager
+(`live_settings.owner_user_id`). The first logged-in user to open `/live/`
+claims it; before that it falls back to the largest list. Another user takes it
+over with the button in "Sharing & schedule".
+
+**Public page.** `/live/s/<token>`: same page, no login, no controls, no app
+menu, private fields stripped from the JSON. "New link" rotates the token and
+the old link 404s. The scheduler key rotates the same way.
+
+**Labels.** Runs finishing before 15:30 are `intraday`, after it `provisional`.
+
+**Baselines** (`baselines.py`), shared by both scanners:
+- **On add:** every route that adds Profit Manager stocks (both add forms, the
+  Excel uploads, the profit/result-date upload confirms) calls
+  `seed_missing_baselines_async()`. It seeds symbols with **no** baseline row in
+  a background thread via `sync_new_stocks_to_ath_tracker`, one pass at a time,
+  re-checking up to 3 times for stocks added meanwhile. Rows stuck at 0 (a failed
+  earlier seed) are left to the EOD scan and the morning job, so a renamed
+  ticker isn't re-downloaded on every add.
+- **Morning job** (08:30 IST via `POST /live/cron/morning`, or "Run it now"):
+  1. seeds missing and zero baselines (the EOD scan's step 1);
+  2. raises each baseline to the **last completed session's** high (the last
+     bar dated before today, so an evening run never touches today's session).
+     It is raise-only (`WHERE previous_ath < ?`), and it skips:
+     - everything, if EOD Sync ran after that session's 15:30 close (EOD Sync
+       promotes only the hits the user selects, and an unselected hit is a
+       decision);
+     - a baseline edited by hand after that close (`manual_edit_at`);
+     - a stock that didn't trade in that session;
+     - a broken candle (volume under 1,000, or a high above 2x the close).
+
+  It stands aside entirely while an EOD scan or profit refresh runs. Its
+  summary (`live_settings.morning_last`) is shown in the settings panel.
+
+**Still to do at the end of the build:** the GitHub Actions workflow file and
+setup steps: the scheduler key as a repository secret, and one cron calling
+`/live/cron/tick` every 15 minutes from 07:30 to 16:30 IST (`*/15 2-10 * * *`
+plus `0 11 * * *` in UTC). The old per-job routes (`/live/cron/scan|morning|radar|profit`)
+still work.
+
+### 8.5 Exit Radar (Phase 3, done)
+Page `/live/radar` (Live → 🎯 Exit Radar, and a tab next to the Live
+Scanner); read-only at `/live/s/<token>/radar` with the same token.
+
+**Checks.** Each scores 1 when shown to be healthy and 0 otherwise (no data
+counts as 0, so a data gap rises to the top rather than hiding):
+1. **Qtr profit**: the latest quarter is the highest in `profit_history`
+   (`profit_scanner`'s `profit_qtr_ath`). Stocks only.
+2. **Supertrend (15, 4)** positive: `ta.supertrend(4, 15)` on daily candles.
+3. **Swing low**: close at or above the latest pivot low of
+   `TradingView/ZigZag/9` (deviation 5%, pivot legs 9, so 4 bars each side)
+   that the line has since turned up from (see below). Projected pivots are
+   not used.
+
+ETFs are rated on 2 and 3 only (score out of 2) and are listed after the stocks
+in each fund's table; cash is listed, not rated. **A holding is flagged only at
+a total of 1 or 0** (`radar.FLAG_AT_MOST`, carried on each row as `flagged` so
+the page, the fund counts and the stock page agree): one failed check out of
+three shows in the health bar but doesn't flag it, by the user's rule. The funds
+sit in sub-tabs (WM, GM, PM, each with its flag count), and the chosen tab is
+remembered per browser. RS is the scanners'
+`calculate_rs_outperformance` against `^CRSLDX`, shown (red below 100), never
+scored; if the index can't be fetched the refresh still completes with RS
+blank (no substitute index). Prices are Yahoo's, unadjusted, matching the
+user's TradingView charts with ADJ off.
+
+**Exactness.** `turtle_live/indicators.py` is a bar-for-bar port, Pine's na
+semantics included (Supertrend's warm-up and ratcheting bands; the library's
+pivot rule: the bars after a pivot may equal it, the bars before must be
+strictly beyond it, highs are checked before lows on each bar, and a more
+extreme pivot in the same direction moves the last pivot instead of adding
+one). The library's source isn't readable through the connector, so it was
+checked empirically: TradingView ran the real library on LENSKART (whole
+history, 275 bars) and SKYGOLD (last 250 bars), and the port matched every
+bar's swing low, swing high, Supertrend value and direction.
+`test_radar_matches_tradingview.py` holds that data. With Yahoo's prices,
+differences can only come from the data; 2 years of history (about 495 bars)
+is plenty, since the values settle within about 150 bars of the start. On 16
+Dec 2026 TradingView flagged 13 holdings Supertrend-negative and 3 below their
+swing low (EMCURE, ENTERO, KTKBANK); Yahoo can't be reached from Claude's
+sandbox, so that comparison is the user's to make locally.
+
+**Readings are per symbol** (`radar_results`), joined to the funds when the
+page is read, so a stock in two funds has one reading and a holdings upload
+shows at once. Uploading holdings also starts a refresh.
+
+**Refresh rhythm.** Due once a day from 08:00 IST (changed from 16:45 at the
+user's request), every day including weekends, so Saturday's refresh picks up
+Friday's close. The schedule calls `/live/cron/radar` (skipped within 30
+minutes of the last refresh unless `?force=1`), and a viewer starts it if no
+refresh has started since the latest 08:00. Today's candle counts only after
+16:00, so the 08:00 refresh, and any refresh run by hand during market hours,
+reads the previous session's settled close. Same run lifecycle as the live scan
+(claimed in `BEGIN IMMEDIATE`, published with the override reverts in one
+transaction, skipped while an EOD scan or profit refresh runs, failed attempts
+keep the previous readings), with Refresh now for logged-in users.
+
+**Which swing low is rated (the user's rule, 16 Dec).** Not simply the
+latest pivot low on TradingView's line, but the latest one the line has since
+*turned up from*: a low counts once a swing high (a 5% rise, itself confirmed
+4 sessions later) has formed after it (`indicators.turned_swing_low`). The
+newest low at the end of the line is still open, since it can be replaced by a
+lower one, so it doesn't count yet; the radar's tooltip shows it. Example:
+AUROPHARMA on 16 Dec. TradingView's line ends on the 1855.4 low of 10 Dec
+(confirmed as a pivot at the 16 Dec close), but the radar rates against 1547.7,
+the low before the 1956.4 swing high, until a swing high forms after 1855.4.
+`latest_swing_low` (what TradingView's line shows) is kept for the
+bar-for-bar test.
+
+**Yahoo vs TradingView, checked 16 Dec** on the 16 WM holdings from the user's
+local run, then on all 37 holdings (GM, PM and the ETFs too): closes and
+Supertrend directions identical everywhere, swing lows identical on 36 of 37,
+Supertrend levels within 0.4% (a few historical Yahoo candles differ slightly,
+which moves the ATR). The one difference, BIGBLOC, is a data gap: its 32.10
+low was made in the Diwali Muhurat session (Sunday 8 Nov 2026), a candle
+TradingView has and Yahoo doesn't, so the radar's ZigZag never sees that low
+and rates against the 33.51 of 6 Nov instead. Proven on LENSKART: dropping the
+8 Nov candle from TradingView's own bars reproduces the radar exactly
+(Supertrend 653.92 instead of 655.38; under the turned-swing rule a 648.15
+swing low instead of 701.50, because without that candle the 762.75 → 701.5 →
+752.75 swings don't form). So the missing Muhurat candle is the source of the
+Supertrend-level gaps too. Its effect fades as the ATR average decays and new
+swings form, so it matters for a few weeks to a couple of months after Diwali.
+
+**Fixed by storing the special-session candles** (user's choice, 16 Dec):
+`turtle_live/special_sessions.json` holds TradingView's daily candle for each
+special session, for every fund holding (8 Nov 2026: all 37). Each refresh
+inserts them into Yahoo's bars where Yahoo has no candle for that day
+(`radar.add_special_sessions`). A day Yahoo does have is left alone. A holding
+with no stored candle for a special session in the last 90 days gets a ⚠️ next
+to its name. With the 2026 candles in, TradingView's own values for all 37
+holdings (captured the same day under the turned-swing rule) match the radar's
+directions and swing lows; `test_radar_matches_tradingview.py` proves the fill
+on LENSKART (701.50 and 655.38 with it, 648.15 and 653.92 without).
+**Each year after Diwali, add that year's block for every fund holding** (Claude
+can fetch them through the TradingView connector), and add a candle when a new
+holding is bought within 90 days of a Muhurat session. Fetching values from TradingView instead isn't possible from
+the app: there is no public API, PythonAnywhere's free plan only reaches
+whitelisted hosts, and the unofficial scrapers break TradingView's terms.
+
+**Overrides** (`radar_overrides`, logged in, click the cell): the Supertrend
+rating (Positive/Negative) or the swing-low price, recorded with the date, the
+user and the computed value at the time (`basis`). It applies wherever the
+stock is held. When a refresh computes a different value than `basis` (the
+rating flips, or a new swing low confirms) the override is dropped
+(`status = 'reverted'`) and the cell is outlined for a re-check until someone
+dismisses it. The public page hides who set an override.
+
+### 8.6 Stock Detail (Phase 4, built)
+Page `/live/stock/<SYMBOL>` (Live → 🔎 Stock Detail, and a tab on the logged-in
+Turtle Live pages); read-only at `/live/s/<token>/stock/<SYMBOL>`, reached only by
+clicking a symbol. Every symbol on
+the Live ATH Scanner and the Exit Radar links to it. Code: `turtle_live/card.py`,
+template `templates/live/stock.html`.
+
+**No Claude API and no AI-written notes**, by the user's decision. The
+colleague's "Research note" was prose; this page replaces it with numbers and our
+own rules. The only text not ours is Yahoo Finance's business description,
+labelled as such and folded away.
+
+What it shows, and where each number comes from:
+- **ATH checks (x/4; x/2 for an ETF)**, the scanners' rules on the latest
+  session: close above the previous ATH (the highest daily high *before* this
+  session, from Yahoo's whole history, with its date), RS at its window high
+  (`calculate_rs_outperformance`, the function both scanners call), TTM profit at
+  or above the best FY and the latest quarter at or above every earlier one
+  (`profit_scanner.classify_symbol`). The green candle and the Dual/Growth flag
+  are shown with them. When the scanners' baseline (`ath_tracking_table`) differs
+  from the history's previous ATH, the card says so: a hand-corrected baseline
+  or the morning job's raise can make them differ.
+- **Exit Radar checks**, for fund holdings only: the radar's own latest reading
+  with overrides. The card also computes one exactly as a refresh would
+  (`radar.compute_symbol` on two years of settled sessions, Muhurat candles
+  added), used until the radar has read a new holding and for the chart's
+  Supertrend and Zig Zag lines. The test suite pins that the two agree.
+- **Turtle 4-pillar score**: `get_stock_fundamentals`, the Fundamental Analysis
+  page's own scorer, unchanged: the score out of 100, the four pillars against
+  their weights, and key numbers (market cap, P/E, P/B, ROE, net margin, D/E,
+  52-week range). ETFs aren't scored. **The grade word it also returns (Strong
+  Buy / Buy / Hold / Sell) is never stored or shown in Turtle Live**, by the
+  user's decision: no page makes a buy, hold or sell call. `card.decorate` also
+  strips it from cards an earlier version stored. The Fundamental Analysis page
+  itself still shows its grade; that page is outside Turtle Live.
+- **Badges**: funds holding it, F&O, Profit Manager's ATH Profit flag and the
+  category it gives with today's RS verdict, and the stock's verdict in the Live
+  ATH Scanner's latest run, if it is in it.
+- **Charts**: about a year of daily candles (TradingView's open-source
+  lightweight-charts 4.2.0 from unpkg) with the previous ATH, Supertrend, the
+  Zig Zag line and the swing low; RS against the Nifty 500 rebased to 100 at
+  the window's anchor, with its high (the line the ATH RS check reads); the last
+  12 quarters' profit with the best earlier quarter; every FY plus TTM with the
+  best FY. Profit-feed periods carry no dates, so bars are labelled by position
+  ("3Q ago", "FY −2") and no unit is assumed.
+
+How it is built (the user's spec: "keep the fund stocks loaded, keep a page
+ready for every scan result, use a page for 15 days"):
+- **The jobs build the pages, not the viewers.** After every Exit Radar refresh,
+  each rated holding gets a card for the radar's session; after every live scan,
+  each hit without a card for that session gets one (`card.build_due`, one
+  batched `period='max'` download and one index fetch for all of them). So a hit
+  costs one download a day, however many scans it appears in.
+- **Later scans the same day cost nothing**: when the page is read, the latest
+  live scan's row for that stock (close, day high, RS) is laid over the card
+  with the same rules (`_overlay_live`), so the page agrees with the scanner.
+- **15 days**: the rating and company part is reused for 15 days
+  (`PROFILE_DAYS`) when a card is rebuilt; a card nobody rebuilds for 15 days is
+  deleted (`KEEP_DAYS`). Profit, badges, Profit Manager, the radar's reading and
+  overrides, and the live verdict are read from the database on every view.
+- **The read-only link only reads**: it shows stored cards for Profit Manager
+  stocks and fund holdings and never builds one ("isn't ready yet" otherwise),
+  and it has no search box. Logged in, a missing card is built on the spot, a
+  stock the jobs don't maintain is rebuilt after 15 minutes, and Refresh rebuilds.
+- **Storage**: cards are zlib-compressed JSON (about 30 KB of JSON, 9–11 KB
+  stored). `name`, `score` and `session` are copied into columns so the scanner
+  and radar tables can show company names without unpacking.
+  The bigger cost is outside the card: the first card for a stock fills
+  Fundamental Analysis' own caches (`stock_fundamental_cache` ~41 KB and
+  `stock_history_cache` ~49 KB per stock in the real database, one row per stock,
+  never pruned). Typical total: 150–250 cards, about 2–3 MB of cards plus
+  15–25 MB of those caches; the worst case (every Profit Manager stock) under 100 MB.
+
+The page: the navy band holds the symbol (in the HTML from the first paint),
+the company name under it when Yahoo has one, the x/4 ATH score in amber, the
+price with today's change and the distance from the ATH, the live signal, the
+fund badges and, logged in, Refresh. Below it, in cards: the ATH checks in words
+with their numbers, the 4-pillar score with a bar per pillar, the Exit Radar's
+checks for a holding, the price chart, then RS and the two profit charts side by
+side, and one line of key numbers, the business description (folded) and the data
+basis. Grey placeholders hold each section's place while the card loads and the
+sections fade in where they stood.
+
+**Industry in the band:** NSE's industry from the uploaded Nifty Total Market
+list (`card.decorate` reads it per view, so a new list applies at once), with
+Yahoo's broader sector only for a stock that isn't on the list; the dateline's
+tooltip says which.
+
+### 8.7 Automation and the page layout
+
+**One clock** (`turtle_live/jobs.py`). `tick()` checks each job's own "due" rule
+and starts what is due, so extra calls are harmless and a missed call is made up
+by the next:
+
+| Job | Due | Notes |
+|---|---|---|
+| Profit data | daily from 07:30, once; a failure retries hourly, 3 tries | `profit_feed.refresh()` under the same `scanner_state` lock as the button, then the Dual verdicts are applied to `profit_tracker.ath_profit`. **Held for review** (refreshed, not applied) when more than 20% of the list and more than 10 flags would flip, or when the feed's quarter order check fails. Waits while a live scan or radar refresh runs. A tick that starts it does nothing else. |
+| Exit Radar | daily from 08:00, once (`radar.maybe_auto_run('tick')`) | then the holdings' cards |
+| Morning baselines | weekdays 08:30 – 15:30, once; a run skipped for the EOD lock retries | not after the close: the next morning covers it |
+| Live scan | weekdays 09:15 – 16:15, every 15 min (`engine.try_start('schedule')`) | then the new hits' cards |
+| Stock cards | whenever `card.due_symbols()` is non-empty | catch-up if a run's own build was missed |
+| Fund Review | weekdays from 16:00, once (sheets); Weekly snapshot Fridays, Monthly on the month's last weekday, right after that day's sync | §8.8. Only Google Sheets; never waits on the other jobs. A failed sync retries after 30 min, 3 tries, then the snapshot is saved anyway with a note |
+
+Auto-applying the profit flags means a hand-set `ath_profit` is overwritten the
+next morning wherever the feed has an opinion (symbols with no profit history are
+never written). Settings shows each day's changes, or why they were held.
+
+**Pages.** Every Turtle Live page opens with the same navy band (`.lv-band` in
+`templates/live/_theme.html`): the tab bar, a dateline and a short headline, then
+the information below in hairline tables and cards. Chosen by the user to look
+unlike the colleague's app. **Words are kept to a minimum, by the user's
+request**: labels are one or two words, the detail behind a number (dates,
+windows, data sources, why a stock waits) is in its tooltip, and explanations
+live only on How it works. Keep it that way when adding to these pages.
+- **Live ATH Scanner**: headline "3 GO now" / "No GO yet"; the band counts
+  scanned / at ATH / GO / held. One table grouped GO now / Waiting / No entry
+  (**all three always shown**, an empty one with "None right now"; each group is
+  its own card with a coloured stripe and tinted header (green, yellow, grey),
+  space between the cards, and the columns lined up across them),
+  with ✓ for each of the four checks (Closing, ATH RS, ATH TTM, ATH Qtr), Score
+  x/4, candle and Category (FUND, PROP, FUND + PROP; the group says GO or
+  waiting). **A stock our funds hold is shaded amber with an amber edge and its
+  fund badges.**
+- **Exit Radar**: the band has a fund switcher (WM/GM/PM, flag count in an amber
+  dot) and the headline "1 flagged" / "None flagged"; flagged holdings are cards
+  (health bar, ✓/✗ chips, Supertrend, swing low, quarter profit and RS), all
+  others one table, which names any check that is down (e.g. "✗ Supertrend")
+  beside the health bar. Cash is listed at the end.
+- **Company names** are shown only when every row has one (on the radar, every
+  holding across all three funds), otherwise symbols only; never on a phone.
+- **On a phone** (700px or narrower) the scanner's three groups are compact cards
+  (symbol and badges, score, close and % vs the previous ATH, candle and
+  category, the four checks as ✓/— tags; the whole card opens Stock Detail), the
+  radar's Others table is short rows (overrides still open on tap), Fund Review
+  stacks its columns in reading order with wrapped controls and one-column
+  Trends, and the Lists page is one column. The phone versions are extra markup
+  rendered from the same data and hidden on wider screens, and every phone rule
+  sits behind a `max-width` media query, so desktop is unchanged (checked by
+  comparing desktop screenshots before and after). A PDF made on a phone still
+  uses the full layout (`html2canvas.windowWidth` is at least 1024). `base.html`'s
+  phone menu works again: the ☰ button was always hidden by a later rule, and the
+  nav's glass blur made the nav the containing block of the fixed slide-out
+  menu, which widened every page sideways; at 768px and below the blur is off,
+  the button shows, and each dropdown is listed under its heading.
+- **No rating words** (Buy, Hold, Sell...) anywhere; the 4-pillar score is a number.
+- Explanations live on **How it works** (`/live/how`, also on the read-only link)
+  and controls on **Settings** (`/live/settings`, logged in: the jobs' last
+  results with a Run now button each, stock-page storage, the read-only link, the
+  scheduler key and tick address, lists, run logs). Search is the 🔍 in the
+  logged-in tab bar; the read-only link has none.
+
+**Motion** (all off under `prefers-reduced-motion`): on the scanner a new row is
+highlighted, a moved close rolls and flashes green or red, a check that turns ✓
+fills in and a changed score pops, and a ring counts down to the next scan; the
+radar's fund highlight glides between funds and an override's popover opens from
+the clicked cell; the stock page hands off from placeholders; Refresh and the
+Settings Run now buttons turn into the progress of what they started (Settings
+follows `GET /live/api/jobs`, which reports each job running or not, until it
+ends, then reloads); New link, New key, Use mine instead and Remove override need
+a press and hold; moving between tabs keeps the band in place
+(`@view-transition`, where the browser supports it).
+
+### 8.8 Fund Review (`/live/funds`)
+
+The user's own weekly dashboard for the three funds (`index.html`, kept on
+GitHub Pages, data in one browser's localStorage) brought into the app with
+**its look unchanged, by the user's decision**: the page is standalone (no
+`base.html`), its CSS, the three fund slides, the Trends slide and every
+calculation in its script are the original's. `templates/live/fund_review.html`
+was generated from the original file (the CSS and slide markup spliced in
+verbatim; the WM slide became a Jinja macro for all three funds). Code:
+`turtle_live/fund_review.py` (data, sheets, ledger, job) and
+`turtle_live/fund_review_views.py` (routes). Logged in at `/live/funds`
+(Live → 📊 Fund Review, and a tab on the Turtle Live pages); read-only on
+the team link at `/live/s/<token>/funds` (no editing, sync, settings or saving;
+the ledger can be browsed and snapshots loaded).
+
+**Data.** A fund's state is exactly the original's `extractFundState()` shape
+(`{benchmark (PRI), titleDate, title, xirr: {fund_mtd, bench_mtd}, navDates,
+fundNavs, benchNavs, stocks: [...], textEntries}`), so the old page's exported
+ledger imports unchanged and our export loads back into it.
+- `fund_review_current`: one row per fund, what the page shows now, with a
+  `version` bumped on every write.
+- `fund_review_snapshots`: the ledger, one row per `(as_of, kind)` with all
+  three funds; `source` auto / manual / import.
+- `live_settings`: `fund_review_sheets` (the three published-CSV links, only
+  `https://docs.google.com/spreadsheets/...` accepted) and `fund_review_auto`
+  (the job's record).
+
+**Google Sheets.** Settings takes each fund's ordinary sheet link (the address
+bar while on the fund's tab, …/d/<id>/edit#gid=<tab>; the sheet shared as
+"Anyone with the link: Viewer") or a File → Share → Publish to web link;
+`sheet_csv_url()` stores either as its CSV address (`…/export?format=csv&gid=`
+or `…/pub?…&output=csv`). The server fetches it (no CORS proxy any more:
+corsproxy.io used to see the data); a sign-in page instead of CSV is reported
+with how to share the sheet. CSV or Excel files can also be uploaded per fund
+from Settings (the original's "Manual Excel Overrides"). `parse_rows()` is a
+line-for-line port of the original's `populateSlideFromExcel()` plus its
+on-screen re-rounding (`formatToOneDecimal`), quirks included: the first column
+whose header matches wins, a bare fraction under 1 is a percentage, unknown
+headers fall back to columns 0/1/3, MTD comes from the first data row only. A
+parity test runs the original page's own code (SheetJS → populate → extract, and
+every rendered total) on the same sheets and compares field by field; it
+matches exactly except the NAV chart's date labels, which keep the sheet's text
+where the old page's Excel library rewrote dates as US m/d/yy. A sync does what
+the old Sync button did: it replaces the stock lists and NAV series, and the
+MTD values the sheet has; PRI, labels and any MTD value the sheet has no column
+for are kept as typed. If the server can't reach Google at all (PythonAnywhere
+allows only listed sites), the page's Sync button reads that sheet in the
+browser and hands the CSV to the server (`/live/funds/api/rows/<fund>`).
+
+**Editing.** Edit Mode on the live slides saves on Lock: labels, PRI (typed in
+Settings, saved as you type) and MTD values always; edited stock lists only if
+no sync rewrote the fund since the page loaded it (`version`), otherwise the
+page shows the sheet's data and says so. Excel upload is read in the browser
+(SheetJS) and parsed by the server like a sheet.
+
+**Ledger** (the user's spec: automatic, plus manual saves, deleting an auto run,
+correcting data and re-saving with backdating). The Ledger has a date box
+(today by default, the loaded snapshot's date when one is loaded; any past
+date) and Save as Weekly / Monthly. Saving a date and kind that exists asks,
+then replaces it in place. Load shows a snapshot on the slides under a banner
+(Back to live); edits to it are kept on screen, marked Unsaved, until saved.
+Deleting the loaded snapshot keeps its data on screen to correct and re-save.
+Import adds the old page's JSON (the most recently saved of a duplicated date
+and kind wins; snapshots already here are kept); Export downloads it.
+
+**Export HTML** (kept at the user's request): downloads the page as one
+standalone file, like the old page's export: the slides as they were on screen
+(live or a loaded snapshot, unsaved edits included) and every snapshot in full
+baked in, so it opens offline from the file alone, with tabs, Trends, loading
+snapshots and PDF. It is view-only and contains no app links, token or sheet
+links (`fund_review.export_state`, POST `/live/funds/api/export-html`, the
+template's `standalone` mode).
+
+**Automatic** (§8.7): weekdays from 16:00 IST the sheets are synced once; on
+Fridays a Weekly snapshot, on the month's last weekday a Monthly one, dated that
+day, right after the sync. A snapshot deleted by hand is not recreated (the job
+keeps its own marker), one already saved by hand for that date and kind is
+kept, a missed Friday is still saved over the weekend (3-day window) but older
+ones are never backfilled. If the sync fails, it retries after 30 minutes up to
+3 times and then saves with a note ("Sheet sync failed for GM: saved the last
+synced data"), shown as ⚠️ in the ledger. Settings shows the job's last result
+and a Sync now button.

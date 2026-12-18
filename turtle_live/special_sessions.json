@@ -1,0 +1,48 @@
+{
+  "_about": "Daily candles for NSE special sessions that Yahoo Finance's history leaves out (Diwali Muhurat trading falls on a holiday or weekend). The Exit Radar inserts them into Yahoo's bars so its Supertrend and ZigZag see what TradingView's chart sees. Prices as TradingView shows them (split-adjusted, ADJ off): open, high, low, close, volume. Add a block each year after Diwali, for every fund holding.",
+  "sessions": {
+    "2026-11-08": {
+      "name": "Diwali Muhurat trading",
+      "source": "TradingView daily bars, captured 16 Dec 2026",
+      "candles": {
+        "ACUTAAS": [3844.0, 3959.0, 3833.7, 3926.9, 147255],
+        "AEGISLOG": [1164.9, 1179.9, 1150.0, 1173.3, 143092],
+        "APOLLO": [417.35, 432.65, 416.05, 422.6, 2483955],
+        "ASAHIINDIA": [1045.0, 1050.0, 1030.3, 1035.15, 32078],
+        "AUROPHARMA": [1805.5, 1816.1, 1798.1, 1804.0, 83214],
+        "BIGBLOC": [34.67, 35.0, 32.1, 34.07, 48356],
+        "BOSCHLTD": [51050.0, 51340.0, 50515.0, 50800.0, 18479],
+        "CAPLIPOINT": [2397.0, 2485.0, 2391.2, 2457.2, 19816],
+        "DIVISLAB": [10850.0, 11194.0, 10669.0, 11097.0, 658720],
+        "EICHERMOT": [7699.5, 7729.0, 7651.0, 7651.0, 27389],
+        "EMCURE": [2429.9, 2429.9, 2225.2, 2280.0, 135552],
+        "ENTERO": [1901.0, 2069.0, 1901.0, 2025.4, 282872],
+        "GRANULES": [808.05, 822.0, 793.0, 800.55, 468001],
+        "GRWRHITECH": [7800.0, 7931.0, 7700.0, 7903.0, 23306],
+        "ICICIBANK": [1572.0, 1577.8, 1564.0, 1565.0, 1999869],
+        "INOXINDIA": [1879.9, 1954.8, 1879.9, 1927.4, 26926],
+        "JUNIORBEES": [770.91, 790.28, 770.91, 778.44, 127633],
+        "KRN": [925.0, 985.0, 922.7, 978.5, 246176],
+        "KTKBANK": [320.0, 323.8, 318.9, 320.75, 231553],
+        "LENSKART": [736.65, 740.15, 730.0, 732.3, 529706],
+        "METALIETF": [12.68, 12.95, 12.68, 12.82, 2359197],
+        "NETWEB": [3850.0, 3987.6, 3840.3, 3925.5, 363633],
+        "NIFTYBEES": [284.22, 285.9, 283.8, 284.74, 6078748],
+        "NUVAMA": [1854.0, 1899.3, 1854.0, 1881.0, 46523],
+        "PARAS": [1244.8, 1266.0, 1244.8, 1249.1, 91156],
+        "PGIL": [1352.0, 1380.0, 1310.1, 1321.5, 49740],
+        "SAILIFE": [1783.1, 1784.9, 1733.9, 1744.0, 284380],
+        "SHILPAMED": [964.0, 968.0, 927.0, 953.65, 266076],
+        "SHRIPISTON": [4345.0, 4415.0, 4310.6, 4387.8, 16832],
+        "SILVERBEES": [175.3, 176.0, 174.63, 174.9, 6360041],
+        "SKYGOLD": [964.95, 985.5, 952.0, 961.15, 300386],
+        "SOLARINDS": [18611.0, 18750.0, 18473.0, 18619.0, 30613],
+        "SOUTHBANK": [58.25, 58.64, 57.64, 58.03, 3010437],
+        "SYRMA": [1479.0, 1512.4, 1479.0, 1505.0, 312226],
+        "TDPOWERSYS": [596.0, 614.55, 591.15, 609.85, 3236953],
+        "TITAN": [5020.0, 5046.5, 4974.5, 4990.5, 189208],
+        "TORNTPHARM": [4784.0, 4800.0, 4750.1, 4773.0, 13123]
+      }
+    }
+  }
+}

@@ -37,6 +37,10 @@
 
             --bg-color: hsl(210, 30%, 96%);
             /* Very subtle cool grey */
+
+            /* Table rows: zebra stripe and hover, themed so dark mode stays readable */
+            --row-stripe-bg: #f4f7fa;
+            --row-hover-bg: #e9f0fa;
             --font-family: 'Inter', system-ui, -apple-system, sans-serif;
             --border-radius: 16px;
             /* modern rounded corners */
@@ -70,6 +74,8 @@
             --glass-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.3);
 
             --bg-color: hsl(222, 47%, 11%);
+            --row-stripe-bg: hsl(220, 20%, 15%);
+            --row-hover-bg: hsl(220, 25%, 19%);
             /* Deep space blue */
         }
 
@@ -185,6 +191,32 @@
             padding: 6px 12px;
             border-radius: 6px;
             transition: background-color 0.3s, color 0.3s;
+        }
+
+        /* Labels stay on one line: with five menus the bar would otherwise wrap the
+           title and push the ▾ arrows under their labels on a 1024px screen.
+           Desktop only: on a phone the title still wraps to fit. */
+        @media (min-width: 769px) {
+            nav > a,
+            nav .nav-menu > li > a,
+            .dropbtn {
+                white-space: nowrap;
+            }
+        }
+
+        /* Narrower desktops: tighter spacing, and below 1024px whole items wrap
+           to a second row rather than running off the side. */
+        @media (min-width: 769px) and (max-width: 1100px) {
+            nav ul {
+                gap: 0.3em;
+            }
+        }
+
+        @media (min-width: 769px) and (max-width: 1023px) {
+            nav .nav-menu {
+                flex-wrap: wrap;
+                row-gap: 4px;
+            }
         }
 
         nav a:hover,
@@ -421,7 +453,7 @@
         }
 
         tr:hover {
-            background-color: #f0f4fa;
+            background-color: var(--row-hover-bg);
         }
 
         .trigger-go {
@@ -1063,11 +1095,11 @@
 
         /* Table Zebra Striping */
         tbody tr:nth-child(even) {
-            background: #f4f7fa;
+            background: var(--row-stripe-bg);
         }
 
         tbody tr:hover {
-            background: #e9f0fa;
+            background: var(--row-hover-bg);
         }
 
         /* Badges */
@@ -1295,6 +1327,60 @@
             color: var(--primary-color);
         }
 
+        /* Phones. Both menu blocks above are undone by the rule that follows each, so the
+           button never showed and the menu could not be opened. And the nav's glass blur made
+           the nav the containing block of the fixed menu, so the hidden menu sat beside the
+           page and every page scrolled sideways. Desktop is untouched. */
+        @media (max-width: 768px) {
+            nav {
+                backdrop-filter: none;
+                -webkit-backdrop-filter: none;
+            }
+
+            .mobile-menu-btn {
+                display: block;
+                position: relative;
+                z-index: 1001;
+                min-width: 44px;
+                min-height: 44px;
+            }
+
+            /* In the slide-out menu each dropdown is a heading with its links listed under it:
+               hover pop-ups don't work by touch. */
+            .nav-menu {
+                overflow-y: auto;
+                gap: 0.2em;
+                justify-content: flex-start;
+                align-items: stretch;
+            }
+
+            .nav-menu .dropdown {
+                display: block;
+            }
+
+            .nav-menu .dropbtn {
+                pointer-events: none;
+                padding: 0.6em 0 0.2em;
+                font-weight: 700;
+            }
+
+            .nav-menu .dropdown-content {
+                display: block;
+                position: static;
+                transform: none;
+                animation: none;
+                min-width: 0;
+                padding: 0 0 0 0.6em;
+                border: 0;
+                box-shadow: none;
+                background: none;
+            }
+
+            .nav-menu .dropdown-content a {
+                padding: 8px 6px;
+            }
+        }
+
         /* Staggered Animation Logic */
         .stagger-fade-in {
             opacity: 0;
@@ -1372,11 +1458,21 @@
                     <li><a href="{{ url_for('dashboard') }}"
                             class="{{ 'active' if active_page == 'dashboard' else '' }}">Dashboard</a></li>
 
-                    <!-- 2. RESEARCH DROPDOWN -->
+                    <!-- 2. LIVE DROPDOWN (Turtle Live: How it works and Settings are in its own tab bar) -->
+                    <li class="dropdown">
+                        <button class="dropbtn">Live ▾</button>
+                        <div class="dropdown-content">
+                            <a href="{{ url_for('live.scanner') }}">⚡ Live ATH Scanner</a>
+                            <a href="{{ url_for('live.radar_page') }}">🎯 Exit Radar</a>
+                            <a href="{{ url_for('live.stock_page') }}">🔎 Stock Detail</a>
+                            <a href="{{ url_for('live.fund_review') }}">📊 Fund Review</a>
+                        </div>
+                    </li>
+
+                    <!-- 3. RESEARCH DROPDOWN -->
                     <li class="dropdown">
                         <button class="dropbtn">Research ▾</button>
                         <div class="dropdown-content">
-                            <a href="{{ url_for('turtle_dashboard') }}">🐢 Turtle Dashboard</a>
                             <a href="{{ url_for('sectors') }}">📊 Sector Analytics</a>
                             <a href="{{ url_for('fundamental_analysis') }}">🧬 Fundamental Analysis</a>
                             <a href="{{ url_for('analytics') }}">📊 Deep Analytics (Sector)</a>
@@ -1385,7 +1481,7 @@
                         </div>
                     </li>
 
-                    <!-- 3. WEALTH DROPDOWN -->
+                    <!-- 4. WEALTH DROPDOWN -->
                     <li class="dropdown">
                         <button class="dropbtn">My Wealth ▾</button>
                         <div class="dropdown-content">
@@ -1394,16 +1490,16 @@
                             <a href="{{ url_for('profit_manager') }}">💰 Profit Manager</a>
                             <a href="{{ url_for('history') }}">📜 Trade History</a>
                             <a href="{{ url_for('performance') }}">📈 Performance</a>
-                            <a href="{{ url_for('fund_review') }}">📝 PMS Review</a>
                         </div>
                     </li>
 
-                    <!-- 4. TOOLS DROPDOWN -->
+                    <!-- 5. TOOLS DROPDOWN -->
                     <li class="dropdown">
                         <button class="dropbtn">Tools ▾</button>
                         <div class="dropdown-content">
                             <a href="{{ url_for('go_list') }}">🚀 GO List (Breakouts)</a>
                             <a href="{{ url_for('ath_scanner') }}">⚡ ATH Scanner</a>
+                            <a href="{{ url_for('live.lists_page') }}">📋 Fund &amp; F&amp;O Lists</a>
                             <a href="{{ url_for('alerts') }}">🔔 Price Alerts</a>
                         </div>
                     </li>
@@ -1427,6 +1523,13 @@
         {% endif %}
 
         <main>
+            {% if fno_reminder and not embed_mode %}
+            <div style="margin-bottom: 1em; padding: 10px 14px; border-radius: var(--border-radius);
+                        background: #fef3c7; color: #92400e; border: 1px solid #fcd34d; font-size: 0.92em;">
+                ⏰ {{ fno_reminder }}
+                <a href="{{ url_for('live.lists_page') }}" style="color: #92400e; font-weight: 700;">Upload the F&amp;O list →</a>
+            </div>
+            {% endif %}
             {% with messages = get_flashed_messages(with_categories=true) %}
             {% if messages %}
             <ul class="flash-messages">
@@ -1862,8 +1965,10 @@
                     );
                     if (result.error) { resultsDiv.innerHTML = `<span style="color:var(--danger-color)">${result.error}</span>`; }
                     else {
-                        const sharesStyle = category === 'PROP' ? 'font-weight: 700; color: var(--primary-color);' : '';
-                        const allocStyle = category === 'FUND' ? 'font-weight: 700; color: var(--primary-color);' : '';
+                        // FUND + PROP highlights both figures.
+                        const legs = (category || '').split(' + ');
+                        const sharesStyle = legs.includes('PROP') ? 'font-weight: 700; color: var(--primary-color);' : '';
+                        const allocStyle = legs.includes('FUND') ? 'font-weight: 700; color: var(--primary-color);' : '';
                         resultsDiv.innerHTML = `Shares: <b style="${sharesStyle}">${result.shares}</b> | Amount: <b>₹${result.amount}</b> | Allocation: <b style="${allocStyle}">${result.allocation}%</b>`;
                     }
                 });
@@ -1877,12 +1982,12 @@
             function setDarkMode(isDark) {
                 if (isDark) {
                     document.documentElement.setAttribute('data-theme', 'dark');
-                    darkToggleIcon.textContent = '☀️'; // Sun icon
+                    if (darkToggleIcon) darkToggleIcon.textContent = '☀️'; // Sun icon
                     localStorage.setItem('theme', 'dark');
                     console.log('Dark mode enabled');
                 } else {
                     document.documentElement.setAttribute('data-theme', 'light');
-                    darkToggleIcon.textContent = '🌙'; // Moon icon
+                    if (darkToggleIcon) darkToggleIcon.textContent = '🌙'; // Moon icon
                     localStorage.setItem('theme', 'light');
                     console.log('Light mode enabled');
                 }
