@@ -156,11 +156,20 @@ def build_records(df_quarterly, df_annual):
     # Ordering guard: TTM should equal the four newest quarters. Restricted to
     # companies with a full unpadded history — recently-listed names fail this
     # legitimately and would mask a real regression.
+    # Rows with no NSE code are skipped, as the records above skip them: the
+    # feed carries ~2,300 such companies (Dec 2026), and keyed by a blank code
+    # they all met the same one quarterly row and failed, pulling the share to
+    # ~62% and holding the morning flags although every real company was fine
+    # (1,752 of 1,790 matched, none reversed).
     checked = matched = 0
     if 'TTM' in df_a.columns and all(c in df_q.columns for c in ('QL1', 'QL2', 'QL3', 'QL4')):
-        q_by_sym = {str(r[SYMBOL_COL]).strip().upper(): r for _, r in df_q.iterrows()}
+        no_code = ('', 'NAN', 'NONE')
+        q_by_sym = {s: r for _, r in df_q.iterrows()
+                    for s in [str(r[SYMBOL_COL]).strip().upper()] if s not in no_code}
         for _, arow in df_a.iterrows():
             sym = str(arow[SYMBOL_COL]).strip().upper()
+            if sym in no_code:
+                continue
             qrow = q_by_sym.get(sym)
             if qrow is None:
                 continue
