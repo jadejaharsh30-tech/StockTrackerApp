@@ -1,1 +1,4 @@
 __pycache__/
+# The app's login-cookie key (app.py, _load_secret_key): created on first start, never committed.
+.flask_secret_key
+.flask_secret_key.*.tmp
