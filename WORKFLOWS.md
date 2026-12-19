@@ -69,7 +69,7 @@ The nav bar (`templates/base.html`) groups every workflow below into four menus 
 ## 4. Workflows in depth
 
 ### 4.1 Auth
-`/signup` (hard-capped at 50 users) hashes passwords with `werkzeug.security.generate_password_hash`; `/login` verifies and calls `login_user`; `/logout` calls `logout_user`. Session cookie is signed with a **hardcoded** `app.secret_key` (`'ATH_SCANNER_FIXED_SECRET_KEY_V1'`) — intentional, per its comment, so users aren't logged out when the dev server reloads.
+`/signup` (hard-capped at 50 users) hashes passwords with `werkzeug.security.generate_password_hash`; `/login` verifies and calls `login_user`; `/logout` calls `logout_user`. Session cookie is signed with `app.secret_key`, which `_load_secret_key()` reads from `FLASK_SECRET_KEY` or from `.flask_secret_key` beside `app.py` (git-ignored, created with a random value on first start). It stays the same across restarts, so a reload logs no one out, and it is never in the public repo. (Until December 2026 it was a hardcoded literal, so anyone reading the repo could forge a login cookie.)
 
 ### 4.2 Daily Tracker & GO List (`stocks` table)
 The operational core. `/dashboard` LEFT JOINs `stocks` with `profit_tracker` (by symbol+user) and batch-fetches live prices via `get_live_prices_cache()` → `DataManager` (5-min cache). Adding a stock (`/add`, `/add_stock_ajax`) validates the ticker, upserts a `profit_tracker` row if missing, then inserts into `stocks` (rounding, stop_loss, ath_outperformance, is_green_candle, is_close_above_ath — these three flags are entered by hand, not computed by the app itself here).
@@ -176,7 +176,6 @@ The dashboard's "Best/Worst Performer" widget is deliberately split across two r
 - Portfolio/watchlist upload endpoints **replace**, not merge — re-uploading a partial spreadsheet silently deletes anything not in the file.
 - `rg_status` on holdings is a bare `'R'`/`'G'` tag with no defined meaning anywhere in code, comments, or its migration script — it's manual user classification only.
 - Price alerts have no scheduler; they're evaluated only when the `/alerts` page happens to be open.
-- `app.secret_key` is a fixed literal string (intentional — avoids logging users out on dev-server reload — but means session cookies are forgeable if the key leaks).
 - `/api/ath/status` is registered by two different route declarations (`app.py:3000` and `app.py:3328`, the latter stacked with `/api/scanner/status`); both call the identical `status_manager.get_status()`, so it's inert duplication rather than a functional bug, but only one handler is ever reachable for that exact path.
 - `analytics_engine.calculate_portfolio_metrics()` is an explicit placeholder stub (fixed beta/alpha/volatility), and its "breadth" (advances/declines) numbers on `/analytics` are hardcoded, not computed.
 

@@ -3,6 +3,7 @@ import yfinance as yf
 import pandas as pd
 import io
 import os
+import secrets
 from flask import Flask, render_template, request, redirect, url_for, flash, Response, jsonify, session
 from flask_login import LoginManager, UserMixin, login_user, logout_user, login_required, current_user
 from werkzeug.security import generate_password_hash, check_password_hash
@@ -76,7 +77,44 @@ def inject_template_helpers():
     return dict(score_color=score_color, text_color=text_color)
 
 
-app.secret_key = 'ATH_SCANNER_FIXED_SECRET_KEY_V1' # Fixed key to prevent logout on reload
+def _load_secret_key():
+    """
+    The key that signs login cookies. It stays the same across restarts, so a
+    Reload doesn't log anyone out, but it is never in the code: the repo is
+    public, and anyone holding the key can sign a cookie the site accepts as a
+    logged-in user. FLASK_SECRET_KEY if set, else .flask_secret_key next to this
+    file (git ignores it), created with a random value on first start.
+    """
+    key = os.environ.get('FLASK_SECRET_KEY', '').strip()
+    if key:
+        return key
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), '.flask_secret_key')
+    if not os.path.exists(path):
+        tmp = f'{path}.{os.getpid()}.tmp'
+        with open(tmp, 'w') as f:
+            f.write(secrets.token_hex(32))
+        try:
+            os.chmod(tmp, 0o600)
+        except OSError:
+            pass
+        try:
+            os.link(tmp, path)          # only the first process's key lands; others read it
+        except FileExistsError:
+            pass
+        except OSError:                 # no hard links on this disk
+            if not os.path.exists(path):
+                os.replace(tmp, path)
+        finally:
+            if os.path.exists(tmp):
+                os.remove(tmp)
+    with open(path) as f:
+        key = f.read().strip()
+    if len(key) < 32:
+        raise RuntimeError(f'{path} holds no usable key: delete it and start the app again.')
+    return key
+
+
+app.secret_key = _load_secret_key()
 # --- Load Master Symbol List on Startup ---
 try:
     with open('nse_symbols.txt') as f:
@@ -90,7 +128,7 @@ login_manager = LoginManager(app)
 login_manager.login_view = 'login'
 login_manager.login_message_category = 'info'
 
-# Session configuration is already set with app.secret_key = os.urandom(24)
+# The session key is set by _load_secret_key() above.
 
 
 # --- User Model for Flask-Login ---
