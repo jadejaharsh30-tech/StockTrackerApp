@@ -44,7 +44,7 @@ import zlib
 import pandas as pd
 import yfinance as yf
 
-from scanner_engine import (BATCH_SIZE, LOOKBACK, MIN_RS_SESSIONS, RS_BENCHMARK, _symbol_frame,
+from scanner_engine import (BATCH_SIZE, LOOKBACK, MIN_RS_SESSIONS, RS_BENCHMARK, _symbol_frame, rs_slice,
                             calculate_rs_outperformance, fetch_nifty_live)
 from trade_rules import get_investment_category
 
@@ -131,14 +131,17 @@ def download_prices(symbols):
 def rs_line(closes, nifty):
     """
     The anchored RS line the scanners judge, as [(date, value)]: stock/index on
-    shared sessions, the last LOOKBACK rows, rebased to 100 at the first. The
-    same steps as calculate_rs_outperformance, so its last value and its
-    maximum are that function's current_rs and ath_rs.
+    shared sessions from the indicator's anchor (rs_slice), rebased to 100 at
+    the first. The same steps as calculate_rs_outperformance, so its last value
+    and its maximum are that function's current_rs and ath_rs.
     """
     aligned = pd.DataFrame({'Stock': closes, 'Index': nifty}).dropna()
     if len(aligned) < MIN_RS_SESSIONS:
         return []
-    ratio = (aligned['Stock'] / aligned['Index']).iloc[-LOOKBACK:]
+    window, _ = rs_slice(aligned, closes.index)
+    if window.empty:
+        return []
+    ratio = window['Stock'] / window['Index']
     anchor = float(ratio.iloc[0])
     if anchor == 0:
         return []
