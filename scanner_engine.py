@@ -8,6 +8,7 @@ Phase 3: In-depth analysis for hits (Green Candle, Close > ATH, RS Outperformanc
 
 No dependency on market_data_yfinance.db. All historical data fetched live from yfinance.
 """
+import json
 import os
 import sqlite3
 import pandas as pd
@@ -22,19 +23,24 @@ BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 # Honour DATABASE_PATH like app.py/daily_tasks.py/scanner_status.py do — without
 # this the scanner writes to a different database than the routes read from.
 TRACKER_DB = os.environ.get('DATABASE_PATH', os.path.join(BASE_DIR, 'tracker.db'))
-# RS anchor. LOOKBACK is a ROW COUNT: iloc[-LOOKBACK:] holds that many rows, so
-# the anchor lands (LOOKBACK - 1) bars before the latest bar.
+# RS anchor, matched to the TradingView indicator ("Anchored & ATH RS"), which
+# anchors at `last_bar_index - barsBackInput` with Bars Back = 212 (confirmed on
+# the user's chart, December 2026). bar_index counts the STOCK's bars on
+# TradingView's chart, so the anchor is placed by counting the stock's own
+# sessions, never rows of the stock/index join: a session missing from
+# ^CRSLDX must not push the anchor back.
 #
-# UNRESOLVED, deliberately left as-is: the TradingView indicator anchors at
-# `last_bar_index - barsBackInput` with barsBackInput = 212, i.e. 212 bars back,
-# which would make LOOKBACK 213. This sits at 211 (210 bars back) because that is
-# the value that has historically agreed with the chart, and the suspected cause
-# of the recent mismatch is bad yfinance data after market hours rather than the
-# window. Check against the chart DURING LIVE MARKET before changing it — a
-# post-market comparison cannot settle this. See WORKFLOWS.md §7.18.
-LOOKBACK = 211
-RS_BARS_BACK = LOOKBACK - 1      # derived: bars before the latest bar
-PINE_BARS_BACK = 212             # what the indicator uses, for comparison only
+# TradingView's chart also has a bar for the Diwali Muhurat session, which
+# Yahoo has for neither the stocks nor the index (checked for 8 Nov 2026). The
+# count adds the Muhurat dates from turtle_live/special_sessions.json, so it
+# lands where the chart's does. Only the date is needed, not the candle.
+# Until December 2026 this was a row count (LOOKBACK = 211), one bar short of
+# the chart while a Muhurat bar sat in the window and two bars short otherwise.
+# See WORKFLOWS.md §7.20.
+PINE_BARS_BACK = 212
+RS_BARS_BACK = PINE_BARS_BACK
+LOOKBACK = PINE_BARS_BACK + 1    # bars in a full window on the chart, both ends included
+SPECIAL_SESSIONS_FILE = os.path.join(BASE_DIR, 'turtle_live', 'special_sessions.json')
 # A short-listed stock still has a relative-strength history over its own life.
 # Below this many aligned sessions the anchored line is too short to mean
 # anything, so the verdict stays N/A; between here and LOOKBACK we use whatever
@@ -561,6 +567,62 @@ def calculate_single_ticker(symbol, live_candle, nifty_series, trigger_price, hi
     }
 
 
+_special_cache = {'mtime': None, 'dates': []}
+
+
+def special_session_dates():
+    """
+    Dates of the sessions TradingView charts but Yahoo has no bar for (Diwali
+    Muhurat), from turtle_live/special_sessions.json. Re-read when the file
+    changes. A missing or broken file counts as none, logged.
+    """
+    try:
+        mtime = os.path.getmtime(SPECIAL_SESSIONS_FILE)
+        if _special_cache['mtime'] != mtime:
+            with open(SPECIAL_SESSIONS_FILE) as f:
+                sessions = json.load(f).get('sessions', {})
+            _special_cache.update(mtime=mtime,
+                                  dates=sorted(pd.Timestamp(d).normalize() for d in sessions))
+    except Exception as e:
+        logger.warning(f"special sessions unreadable, RS anchor counts Yahoo's sessions only: {e}")
+        return []
+    return _special_cache['dates']
+
+
+def _days(index):
+    """A DatetimeIndex as plain dates at midnight, timezone dropped."""
+    ix = pd.DatetimeIndex(index)
+    if ix.tz is not None:
+        ix = ix.tz_localize(None)
+    return ix.normalize()
+
+
+def rs_anchor(stock_dates):
+    """
+    Where the indicator anchors, as (anchor date, bars in the window): the bar
+    PINE_BARS_BACK bars before the latest on the stock's TradingView chart,
+    i.e. the stock's own sessions plus any Muhurat session inside its history.
+    A listing shorter than that anchors at its first bar, like Pine's
+    `else if bar_index == 0`.
+    """
+    days = _days(stock_dates)
+    if len(days) == 0:
+        return None, 0
+    first, last = days.min(), days.max()
+    extra = pd.DatetimeIndex([d for d in special_session_dates() if first <= d <= last])
+    bars = days.union(extra).unique().sort_values()
+    pos = max(0, len(bars) - 1 - PINE_BARS_BACK)
+    return bars[pos], len(bars) - pos
+
+
+def rs_slice(aligned, stock_dates):
+    """The rows of the stock/index frame from the indicator's anchor onward, and the bar count."""
+    anchor, bars = rs_anchor(stock_dates)
+    if anchor is None:
+        return aligned.iloc[0:0], 0
+    return aligned[_days(aligned.index) >= anchor], bars
+
+
 def calculate_rs_outperformance(history_closes, live_close, today_date, nifty_series):
     """
     ATH Outperformance via a fixed-anchor relative-strength line.
@@ -571,7 +633,9 @@ def calculate_rs_outperformance(history_closes, live_close, today_date, nifty_se
     whether today sits at the line's own maximum. Match any change here against
     the Pine source before shipping it — the two are meant to agree bar for bar.
 
-    Preferred window is LOOKBACK sessions. A recently-listed stock has fewer,
+    Preferred window is LOOKBACK bars of the stock's TradingView chart (see
+    rs_anchor: Muhurat sessions count, sessions missing from the index don't
+    move the anchor). A recently-listed stock has fewer,
     but its RS over its own listed life is still a real measurement, so the
     window shrinks to whatever history exists rather than refusing a verdict.
     Below MIN_RS_SESSIONS it stays N/A. The window actually used is returned as
@@ -615,24 +679,25 @@ def calculate_rs_outperformance(history_closes, live_close, today_date, nifty_se
         # Raw ratio
         aligned['RS_Raw'] = aligned['Stock'] / aligned['Index']
 
-        # Window = last LOOKBACK rows, or the whole series when it is shorter
-        window = aligned.iloc[-LOOKBACK:]
+        # Window = from the indicator's anchor (PINE_BARS_BACK bars back on the
+        # stock's chart, Muhurat sessions counted) to today, or the whole series
+        # for a shorter listing. rs_window is that count of chart bars, so a full
+        # window is LOOKBACK whatever Yahoo or the index is missing.
+        window, bars = rs_slice(aligned, full_closes.index)
+        if window.empty:
+            return {'is_outperforming': 'N/A', 'current_rs': None, 'ath_rs': None,
+                    'rs_window': bars, 'rs_anchor_date': None}
 
-        # Anchor value from start of window.
-        #
         # The anchor DATE is reported alongside the numbers because it is the one
-        # thing that can be checked directly against the chart. LOOKBACK is a row
-        # count over the INNER-JOINED series, so a session missing from the index
-        # drops out and the window reaches one stock-bar further back than the
-        # row count suggests. Whether 211 rows lands on the indicator's 212-bar
-        # anchor therefore depends on how many sessions ^CRSLDX is missing — it
-        # cannot be settled on paper. Hover that date on the chart and count.
+        # thing that can be checked directly against the chart: it should be the
+        # bar the indicator anchors on (unless the index has no close that day,
+        # when it is the next shared session).
         anchor_rs_raw = window['RS_Raw'].iloc[0]
         anchor_date = window.index[0]
         anchor_str = anchor_date.strftime('%Y-%m-%d') if hasattr(anchor_date, 'strftime') else str(anchor_date)
         if anchor_rs_raw == 0:
             return {'is_outperforming': 'N/A', 'current_rs': None, 'ath_rs': None,
-                    'rs_window': len(window), 'rs_anchor_date': anchor_str}
+                    'rs_window': bars, 'rs_anchor_date': anchor_str}
 
         # Anchored line for full window
         anchored_line = (window['RS_Raw'] / anchor_rs_raw) * 100
@@ -649,7 +714,7 @@ def calculate_rs_outperformance(history_closes, live_close, today_date, nifty_se
             'is_outperforming': is_op,
             'current_rs': round(current_anchored, 2),
             'ath_rs': round(max_anchored, 2),
-            'rs_window': len(window),
+            'rs_window': bars,
             'rs_anchor_date': anchor_str,
         }
 

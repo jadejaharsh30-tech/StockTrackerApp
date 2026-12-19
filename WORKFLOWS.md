@@ -234,16 +234,16 @@ SELECT symbol FROM ath_tracking_table WHERE previous_ath = 0 OR previous_ath IS 
 
 ### 7.3 The RS-outperformance calculation (the one genuinely subtle formula)
 
-"ATH Outperformance" is *not* a simple return comparison. `calculate_rs_outperformance` builds a **rolling fixed-anchor relative-strength line** anchored `RS_BARS_BACK = 212` bars before the latest bar (`LOOKBACK = 213` rows — see §7.18):
+"ATH Outperformance" is *not* a simple return comparison. `calculate_rs_outperformance` builds a **rolling fixed-anchor relative-strength line** anchored where the TradingView indicator anchors: `PINE_BARS_BACK = 212` bars before the latest bar on the **stock's chart**, Muhurat sessions counted (`LOOKBACK = 213` chart bars in a full window; see §7.21):
 
 1. Append today's live close to the fetched history, inner-join against the Nifty 500 series (`^CRSLDX`, fallback `^NSEI`) so holidays drop out.
 2. `RS_Raw = Stock_Close / Index_Close` per session.
-3. Take the last 213 rows; **re-anchor** to the first row of that window: `anchored = RS_Raw / RS_Raw[0] * 100`.
+3. Take the rows from the anchor date (`rs_slice`): 212 bars back counting the stock's own sessions plus the Muhurat dates in `turtle_live/special_sessions.json`. **Re-anchor** to the first row: `anchored = RS_Raw / RS_Raw[0] * 100`.
 4. Flag `Y` if `current_anchored >= max_anchored * 0.9999`.
 
-So the question it answers is *"is the stock's ratio-to-benchmark at its own 213-session high right now?"* — an ATH in **relative** terms, mirroring the price ATH. The `0.9999` factor is a float-equality tolerance, not a real tolerance band (≈0.01%).
+So the question it answers is *"is the stock's ratio-to-benchmark at its own high over the indicator's 213-bar window right now?"* — an ATH in **relative** terms, mirroring the price ATH. The `0.9999` factor is a float-equality tolerance, not a real tolerance band (≈0.01%).
 
-Constraint to know: it needs 211 *aligned* rows but `run_full_scan` only fetches `period="1y"` (~245 sessions). Any symbol with a shorter listing history, or enough missing sessions to drop the join below 211 rows, silently returns `'N/A'` rather than `Y`/`N`. Since ATH outperformance is the hard gate in `get_investment_category`, **`N/A` behaves as a rejection downstream** (it isn't `'Y'`).
+Constraint to know: `run_full_scan` fetches `period="1y"` (~245 sessions), enough for the 213-bar window. A shorter listing anchors at its first bar (marked `*`); below `MIN_RS_SESSIONS` (20) shared sessions the verdict is `'N/A'`. Since ATH outperformance is the hard gate in `get_investment_category`, **`N/A` behaves as a rejection downstream** (it isn't `'Y'`).
 
 ### 7.4 Progress reporting is not linear
 
@@ -856,6 +856,18 @@ TradingView chart and count bars back to the latest one:
 Do it on a **full-history** stock during **live market hours**. A short listing
 anchors on its own first bar, where a one-bar difference moves everything, and a
 post-market run cannot distinguish a window error from a stale after-hours bar.
+
+### 7.21 Settled: anchor by the stock's chart bars, Muhurat counted (December 2026)
+
+§7.20's open question was settled by data rather than by a live hover:
+
+- The user's indicator has **Bars Back = 212** (screenshot of its settings).
+- TradingView's Nifty 500 chart has a bar for the **8 Nov 2026 Muhurat session**; NSE's daily file and **Yahoo have none, for the index or the stocks** (checked on PythonAnywhere with RELIANCE.NS). Within the window Yahoo's `^CRSLDX` was missing no other session.
+- As of the 18 Dec 2026 bar, the chart's 212-bars-back anchor was **9 Feb 2026**; the old 211-row window anchored at **10 Feb**: one bar short, all of it from the Muhurat bar (without it the gap is two, which is §7.18's original finding). Last year's Muhurat bar (Oct 2025) sat in the window until about Aug 2026, which is likely why 211 "historically agreed".
+
+So neither 211 nor 213 rows is right all year. `rs_anchor()` now counts what Pine counts, the stock's chart bars: the stock's Yahoo sessions plus the Muhurat dates in `special_sessions.json`, 212 back (or the first bar for a shorter listing). Index gaps no longer move the anchor, matching Pine's forward-fill. `rs_window` is that bar count (213 = full). The Muhurat bar's RS value is still absent from our window (Yahoo has no index candle), which matters only if a stock's RS peaked on exactly that bar.
+
+Keeping it right needs only what the Exit Radar already needs: **add each Diwali's Muhurat date to `special_sessions.json`**. `test_rs_matches_pine.py` covers Pine's counting, a Muhurat bar inside the window, an index gap, short listings and the Stock Detail chart.
 
 ## 8. Turtle Live: Live ATH Scanner, Exit Radar, Stock Detail and Fund Review
 

@@ -840,14 +840,14 @@
     // indicator does the same thing (it anchors at the first bar when the
     // listing is shorter than its lookback), so a starred row is still
     // comparable to the chart.
-    // Keep in step with scanner_engine.LOOKBACK.
-    const RS_FULL_WINDOW = 211;
+    // Keep in step with scanner_engine.LOOKBACK (chart bars in a full window).
+    const RS_FULL_WINDOW = 213;
 
     // The anchor DATE is the one value that can be checked straight against a
     // TradingView chart: hover that date on the chart and count bars back to it.
-    // The window is a row count over the stock/index inner join, so sessions
-    // missing from the index shift the anchor further back than the count
-    // suggests — the date settles where it actually landed, the count cannot.
+    // rs_window counts the stock's bars on TradingView's chart (Muhurat sessions
+    // included), so a full window is always RS_FULL_WINDOW; fewer means a short
+    // listing anchored at its first bar, as the indicator does.
     function rsTitle(row) {
         const w = row.rs_window;
         if (!w) return 'Not enough aligned history against Nifty 500 to measure relative strength.';
