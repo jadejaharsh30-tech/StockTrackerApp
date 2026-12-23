@@ -37,7 +37,7 @@ from trade_rules import TRACKED_CATEGORIES, final_trigger, get_investment_catego
 
 from . import clock
 from .db import db_path, get_db
-from .lists import TM_NAME, get_tm_industries, get_tm_symbols, holdings_by_symbol
+from .lists import TM_NAME, get_futures, get_tm_industries, get_tm_symbols, holdings_by_symbol
 from .settings import get_json, get_setting, owner_info, owner_user_id
 
 logger = logging.getLogger(__name__)
@@ -371,6 +371,13 @@ def _run_view(row, now):
     }
 
 
+def _rank_by_rs(rows):
+    """rs_rank: 1 = the strongest RS among the hits shown; None without an RS reading."""
+    rated = sorted((r['current_rs'] for r in rows if r.get('current_rs') is not None), reverse=True)
+    for r in rows:
+        r['rs_rank'] = rated.index(r['current_rs']) + 1 if r.get('current_rs') is not None else None
+
+
 def _classify(rows, tracker, funds):
     """Attach category, fund badges and section to each hit, from CURRENT data."""
     sections = {name: [] for name in SECTION_ORDER}
@@ -461,6 +468,10 @@ def state(public=False):
                 'SELECT symbol, ath_profit, idx_type FROM profit_tracker WHERE user_id = ?', (owner,))}
         funds = holdings_by_symbol(conn)
         sections = _classify(rows, tracker, funds)
+        _rank_by_rs(rows)
+        futures = set(get_futures(conn))
+        for r in rows:
+            r['futures'] = r['symbol'] in futures
         # NSE's industry for each hit (from the uploaded list), and where today's hits cluster.
         industries = get_tm_industries(conn) if tm else {}
         by_industry = {}
@@ -511,6 +522,8 @@ def state(public=False):
                 'go_fund': len(sections['go_fund']),
                 'go_prop': len(sections['go_prop']),
                 'held': sum(1 for r in rows if r.get('funds')),
+                # None until a futures list exists, so the page doesn't show a count of nothing
+                'futures': sum(1 for r in rows if r['futures']) if futures else None,
                 'fno': sum(1 for r in rows if r.get('fno')),
                 'go': sum(1 for r in rows if r.get('trigger') == 'GO'),
                 'closing_above': sum(1 for r in rows if r.get('close_gt_ath') == 'Y'),

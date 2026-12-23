@@ -42,6 +42,7 @@
         .rd-ph .lv-tk { display: inline-block; padding: 4px 0; }
         .rd-ph .chip.down { margin: 6px 6px 0 0; }
     }
+    .rk { display: inline-block; min-width: 20px; margin-right: 6px; color: var(--text-muted); font-size: 0.78rem; font-weight: 600; font-variant-numeric: tabular-nums; }
 </style>
 {% if public %}
 <div class="public-bar"><span><b>Turtle Wealth</b></span><span>Read-only</span></div>
@@ -86,7 +87,7 @@
     const edit = (r, field) => IS_PUBLIC || r.error ? isRev(r, field)
         : `${isRev(r, field)} ed" data-sym="${esc(r.symbol)}" data-field="${field}" title="Click to override`;
     function symHtml(r, showNames) {
-        let h = `<a class="lv-tk" href="${STOCK_BASE}/${encodeURIComponent(r.symbol)}">${esc(r.symbol)}</a>`;
+        let h = `<span class="rk" title="Rank: lowest score first, then weakest RS">${r.rank}</span><a class="lv-tk" href="${STOCK_BASE}/${encodeURIComponent(r.symbol)}">${esc(r.symbol)}</a>`;
         if (r.kind === 'etf') h += '<span class="lv-fb ETF">ETF</span>';
         if (r.error) h += `<span class="warn" title="${esc(r.error)}">⚠️</span>`;
         for (const m of (r.special_missing || [])) h += `<span class="warn" title="${esc(`No ${m.name} candle (${day(m.date)}) stored: Supertrend and swing low may differ slightly from TradingView.`)}">⚠️</span>`;
@@ -177,10 +178,13 @@
         // Company names only when every holding in every fund has one, so no fund looks different from another.
         const everyone = (s.funds || []).flatMap(x => x.rows).filter(r => r.kind !== 'cash');
         const showNames = everyone.length > 0 && everyone.every(r => r.name);
-        // Weakest first, then the fund's own order.
+        // Weakest first: by score, then within a score by RS (no reading last), then the fund's own order.
+        const rsOf = r => r.rs ?? Infinity;
         const weakest = rows => rows.map((r, i) => [r, i])
-            .sort((a, b) => (a[0].total / a[0].max_total - b[0].total / b[0].max_total) || (a[1] - b[1])).map(p => p[0]);
+            .sort((a, b) => (a[0].total / a[0].max_total - b[0].total / b[0].max_total)
+                || (rsOf(a[0]) === rsOf(b[0]) ? 0 : rsOf(a[0]) - rsOf(b[0])) || (a[1] - b[1])).map(p => p[0]);
         const flag = weakest(rated.filter(r => r.flagged)), rest = weakest(rated.filter(r => !r.flagged));
+        [...flag, ...rest].forEach((r, i) => { r.rank = i + 1; });
         const cash = f.rows.filter(r => r.kind === 'cash');
         let html = '';
         if (flag.length) html += `<div class="lv-sec">Flagged<small>${flag.length}</small></div><div class="lv-cards lv-in">${flag.map(r => card(r, showNames)).join('')}</div>`;

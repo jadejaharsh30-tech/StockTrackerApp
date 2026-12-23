@@ -25,6 +25,9 @@
     .sym.cash { opacity: 0.55; text-decoration: line-through; }
     .legend { font-size: 0.78rem; color: var(--text-muted); margin-top: 8px; }
     .fund-WM { color: var(--fund-wm); } .fund-GM { color: var(--fund-gm); } .fund-PM { color: var(--fund-pm); }
+    #futuresText { display: block; width: 100%; box-sizing: border-box; margin: 10px 0; padding: 8px 10px; resize: vertical;
+                   border: 1px solid var(--border-color); border-radius: 8px; background: var(--bg-color); color: var(--text-color);
+                   font: 0.88rem Inter, sans-serif; }
     .diff-list { max-height: 120px; overflow-y: auto; font-family: monospace; font-size: 0.8rem; }
     details summary { cursor: pointer; color: var(--primary-color); font-size: 0.85rem; }
     @media (max-width: 700px) {      /* phones: one column, nothing wider than the screen */
@@ -113,6 +116,21 @@
             <div style="margin-top: 6px;">{% for s in fno %}<span class="sym">{{ s }}</span>{% endfor %}</div>
         </details>
         {% endif %}
+    </div>
+
+    <!-- ======================= FUTURES HELD ======================= -->
+    <div class="list-card">
+        <h3>Futures held</h3>
+        <div class="list-meta">
+            {% if status.futures %}Last saved <b>{{ status.futures.uploaded_at[:16] }}</b> · <b>{{ futures | length }}</b> stocks
+            {% else %}None saved yet.{% endif %}
+        </div>
+        <div style="font-size: 0.85rem; color: var(--text-muted);">
+            Marked <b>FUT</b> and counted on the Live ATH Scanner. Separate symbols with commas, spaces or new lines.
+        </div>
+        <textarea id="futuresText" rows="4" spellcheck="false" autocapitalize="characters" placeholder="RELIANCE, TATASTEEL">{{ futures | join(', ') }}</textarea>
+        <button class="edit-btn" onclick="saveFutures()">Save</button>
+        {% if futures_not_fno %}<div class="stale" style="margin-top: 8px; font-size: 0.85rem;">⚠ Not on your F&O list: {{ futures_not_fno | join(', ') }}</div>{% endif %}
     </div>
 
     <!-- ======================= NIFTY TOTAL MARKET ======================= -->
@@ -248,6 +266,17 @@
         const res = await fetch('{{ url_for("live.fno_apply") }}', {
             method: 'POST', headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(pendingFno)
+        });
+        const d = await res.json();
+        if (!d.success) { alert(d.error || 'Save failed.'); return; }
+        location.reload();
+    }
+
+    // ---------------- futures held ----------------
+    async function saveFutures() {
+        const res = await fetch('{{ url_for("live.futures_save") }}', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ text: document.getElementById('futuresText').value })
         });
         const d = await res.json();
         if (!d.success) { alert(d.error || 'Save failed.'); return; }

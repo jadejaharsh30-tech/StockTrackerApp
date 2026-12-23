@@ -42,9 +42,16 @@ CREATE TABLE IF NOT EXISTS tm_symbols (
     industry TEXT                     -- NSE's "Industry" column, when the file has one
 );
 
+-- Stocks held in futures, typed on the lists page. The Live ATH Scanner marks
+-- and counts them among the hits, like the funds' holdings.
+CREATE TABLE IF NOT EXISTS futures_holdings (
+    symbol   TEXT PRIMARY KEY,
+    position INTEGER                  -- the order they were typed in
+);
+
 -- One row per uploaded list: when, from which file, how many entries.
 CREATE TABLE IF NOT EXISTS list_uploads (
-    list_name   TEXT PRIMARY KEY,     -- 'funds' | 'fno' | 'tm'
+    list_name   TEXT PRIMARY KEY,     -- 'funds' | 'fno' | 'tm' | 'futures'
     uploaded_at TEXT NOT NULL,
     filename    TEXT,
     item_count  INTEGER

@@ -285,6 +285,24 @@ def holdings_by_symbol(conn):
     return out
 
 
+def get_futures(conn):
+    """Stocks held in futures, in the order they were typed."""
+    try:
+        return [r['symbol'] for r in conn.execute('SELECT symbol FROM futures_holdings ORDER BY position')]
+    except sqlite3.OperationalError:
+        return []
+
+
+def save_futures(conn, symbols):
+    """Replace the futures list; an empty one means no open positions."""
+    ensure_tables(conn)
+    conn.execute('DELETE FROM futures_holdings')
+    conn.executemany('INSERT INTO futures_holdings (symbol, position) VALUES (?, ?)',
+                     [(s, i) for i, s in enumerate(symbols, start=1)])
+    _record_upload(conn, 'futures', None, len(symbols))
+    conn.commit()
+
+
 def get_fno_symbols(conn):
     return {r['symbol'] for r in conn.execute('SELECT symbol FROM fno_symbols')}
 
@@ -413,6 +431,7 @@ def list_status(conn):
     fno = rows.get('fno')
     fno_due = fno is None or (fno['age_days'] is not None and fno['age_days'] >= FNO_REMINDER_DAYS)
     return {'funds': rows.get('funds'), 'fno': fno, 'fno_due': fno_due, 'tm': rows.get('tm'),
+            'futures': rows.get('futures'),
             'reminder_days': FNO_REMINDER_DAYS}
 
 
@@ -455,6 +474,7 @@ def lists_page():
         holdings = get_fund_holdings(conn)
         fno = sorted(get_fno_symbols(conn))
         tm = sorted(get_tm_symbols(conn))
+        futures = get_futures(conn)
         tracked = {r['symbol'] for r in conn.execute(
             'SELECT DISTINCT symbol FROM profit_tracker WHERE user_id = ?', (current_user.id,))}
     finally:
@@ -462,7 +482,25 @@ def lists_page():
     tm_info = {'scanned': len(set(tm) & tracked), 'missing': len(set(tm) - tracked)}
     return render_template('live/lists.html', active_page='live_lists', status=status,
                            holdings=holdings, funds=FUNDS, fno=fno, tm=tm, tm_info=tm_info,
-                           tm_name=TM_NAME)
+                           tm_name=TM_NAME, futures=futures,
+                           # Only once there is an F&O list to check against.
+                           futures_not_fno=[s for s in futures if s not in set(fno)] if fno else [])
+
+
+@bp.route('/lists/futures', methods=['POST'])
+@login_required
+def futures_save():
+    """The futures box as typed: symbols split by commas, spaces or new lines."""
+    text = (request.get_json(silent=True) or {}).get('text')
+    parsed = parse_symbol_column(re.split(r'[\s,;]+', text if isinstance(text, str) else ''), detect_header=False)
+    if parsed['invalid']:
+        return jsonify({'success': False, 'error': 'Not a symbol: ' + ', '.join(parsed['invalid'][:5])})
+    conn = get_db()
+    try:
+        save_futures(conn, parsed['symbols'])
+    finally:
+        conn.close()
+    return jsonify({'success': True, 'saved': len(parsed['symbols'])})
 
 
 @bp.route('/lists/funds/preview', methods=['POST'])

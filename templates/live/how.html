@@ -26,10 +26,12 @@
 <table>
     <tr><td>Closing</td><td>Close above the previous ATH</td></tr>
     <tr><td>ATH RS</td><td>RS vs the Nifty 500 at its high</td></tr>
+    <tr><td>RS rank</td><td>1 = the strongest RS among today's hits</td></tr>
     <tr><td>ATH TTM</td><td>TTM profit ≥ the best financial year</td></tr>
     <tr><td>ATH Qtr</td><td>Latest quarter's profit at its ATH</td></tr>
     <tr><td>GO</td><td>FUND (RS + profit at ATH), PROP (RS + F&amp;O) or both, on a green candle closing above the ATH</td></tr>
     <tr><td>Amber row</td><td>Held by one of our funds</td></tr>
+    <tr><td>Violet row</td><td>Held in futures only (Fund &amp; F&amp;O Lists); FUT marks every futures stock</td></tr>
 </table>
 <p>Only today's candles count. After 15:30 the close is provisional; the EOD scan stays the record. Baselines and EOD results are never changed.</p>
 
@@ -40,6 +42,7 @@
     <tr><td>Supertrend</td><td>Supertrend (15, 4) positive</td></tr>
     <tr><td>Swing low</td><td>Close at or above the latest Zig Zag (5%, 9) swing low the line has turned up from</td></tr>
     <tr><td>Flagged</td><td>Score of 1 or 0</td></tr>
+    <tr><td>Rank</td><td>Lowest score first, then weakest RS</td></tr>
 </table>
 <p>ETFs score out of 2; cash isn't scored; RS is shown, not scored. Supertrend and Zig Zag match TradingView bar for bar; Muhurat candles are added from TradingView.
     {% if not public %}Click a Supertrend or swing-low value to override it; an override drops itself when the computed value changes.{% endif %}</p>
