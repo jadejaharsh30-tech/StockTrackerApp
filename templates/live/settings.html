@@ -42,7 +42,7 @@
                 {% else %}<span class="muted">Not run yet</span>{% endif %}
                 {% if scan.problem %}<div class="bad" title="{{ scan.problem.message }}">{{ scan.problem.status }} at {{ scan.problem.at[11:16] }}</div>{% endif %}</td>
             <td><button class="edit-btn" data-job="scan">Run now</button></td></tr>
-        <tr><td><b>Exit Radar</b></td><td>Daily 08:00</td>
+        <tr><td><b>Exit Radar</b></td><td>Every 15 min, and daily 08:00</td>
             <td>{% if rad.run %}{{ rad.run.finished_at[:16] }}{% else %}<span class="muted">Not run yet</span>{% endif %}
                 {% if rad.problem %}<div class="bad" title="{{ rad.problem.message }}">{{ rad.problem.status }} at {{ rad.problem.at[11:16] }}</div>{% endif %}</td>
             <td><button class="edit-btn" data-job="radar">Run now</button></td></tr>

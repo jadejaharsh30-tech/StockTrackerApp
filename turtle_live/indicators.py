@@ -132,19 +132,38 @@ def latest_swing_low(pivots):
     return None
 
 
-def turned_swing_low(pivots):
+def ath_swing_low(dates, high, low, close, pivots, upto=None, prior=None):
     """
-    The swing low the Exit Radar rates against (the user's rule): the latest
-    pivot low the ZigZag has since turned UP from, i.e. one followed by a swing
-    high, which itself needed a >= deviation % rise and its own confirmation.
+    The swing low the Exit Radar rates against (the user's rule): the ZigZag low
+    right before the last all-time high the stock CLOSED above.
 
-    The last pivot of the line is still open: a low there can be replaced by a
-    lower one, so it doesn't count yet. Pivots alternate high/low, so the low
-    we want is the last low that isn't the final pivot.
+    `ref` is the previous-ATH reference. Trading above it without closing above
+    it changes nothing. A close above it moves `low` to the last ZigZag low
+    before that day, and `ref` to the highest point so far, earlier touches
+    included. The new low can be lower than the old one.
 
-    Returns (low, high_that_confirmed_it); (None, None) if there is none yet.
+    dates are ISO strings. Bars before `upto` are read (all by default). `prior`
+    continues from an earlier result instead of the first bar, for a frame that
+    doesn't reach back to the all-time high. Returns a dict: ref, ref_date (the
+    day of that high), confirmed (the day of the close above the old one), low,
+    low_date, and touch, touch_date (a higher high not closed above since).
     """
-    for i in range(len(pivots) - 2, -1, -1):
-        if not pivots[i]['is_high']:
-            return pivots[i], pivots[i + 1]
-    return None, None
+    n = len(close) if upto is None else upto
+    lows = [p for p in pivots if not p['is_high']]
+    if prior:
+        st = {k: prior.get(k) for k in ('ref', 'ref_date', 'confirmed', 'low', 'low_date', 'touch', 'touch_date')}
+        first = next((i for i in range(n) if dates[i] > prior['session']), n)
+    else:
+        st = {'ref': high[0], 'ref_date': dates[0], 'confirmed': None, 'low': None, 'low_date': None,
+              'touch': None, 'touch_date': None}
+        first = 1
+    for i in range(first, n):
+        top = max(high[i], close[i])
+        if top > max(st['ref'], st['touch'] or 0):
+            st['touch'], st['touch_date'] = top, dates[i]
+        if close[i] > st['ref']:
+            st.update(ref=st['touch'], ref_date=st['touch_date'], confirmed=dates[i], touch=None, touch_date=None)
+            before = [p for p in lows if p['index'] < i]
+            if before:
+                st.update(low=before[-1]['price'], low_date=dates[before[-1]['index']])
+    return st

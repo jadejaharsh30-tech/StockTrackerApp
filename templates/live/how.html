@@ -36,11 +36,11 @@
 <p>Only today's candles count. After 15:30 the close is provisional; the EOD scan stays the record. Baselines and EOD results are never changed.</p>
 
 <h3>🎯 Exit Radar</h3>
-<p>Every fund holding, daily at 08:00 IST on the previous close. 1 point per check.</p>
+<p>Every fund holding, every 15 min in market hours on the price so far (a check can change until the close), and at 08:00 IST on the previous close. 1 point per check.</p>
 <table>
     <tr><td>Qtr profit</td><td>Latest quarter's profit at its ATH (stocks only)</td></tr>
     <tr><td>Supertrend</td><td>Supertrend (15, 4) positive</td></tr>
-    <tr><td>Swing low</td><td>Close at or above the latest Zig Zag (5%, 9) swing low the line has turned up from</td></tr>
+    <tr><td>Swing low</td><td>Close at or above the Zig Zag (5%, 9) low right before the last ATH the stock closed above. Only touching a higher ATH changes nothing; a close above it moves the level</td></tr>
     <tr><td>Flagged</td><td>Score of 1 or 0</td></tr>
     <tr><td>Rank</td><td>Lowest score first, then weakest RS</td></tr>
 </table>
@@ -59,9 +59,9 @@
 <h3>Schedule (IST)</h3>
 <table>
     <tr><td>07:30</td><td>Profit data, then Profit Manager's ATH Profit flags (held for review if many would change)</td></tr>
-    <tr><td>08:00</td><td>Exit Radar</td></tr>
+    <tr><td>08:00</td><td>Exit Radar, on the previous close</td></tr>
     <tr><td>08:30</td><td>ATH baselines raised to the last session's high</td></tr>
-    <tr><td>09:15–16:15</td><td>Live scan every 15 min</td></tr>
+    <tr><td>09:15–16:15</td><td>Live scan and Exit Radar every 15 min</td></tr>
     <tr><td>16:00 weekdays</td><td>Fund Review sheets synced; Weekly snapshot on Fridays, Monthly on the month's last weekday</td></tr>
 </table>
 <p>A missed slot runs at the next one. Prices: Yahoo Finance, unadjusted. RS: stock ÷ Nifty 500 (^CRSLDX), anchored 212 bars back on the TradingView chart (Muhurat sessions counted). Profit: Profit Manager's feed.</p>

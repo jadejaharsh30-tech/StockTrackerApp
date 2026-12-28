@@ -19,8 +19,9 @@ added to Yahoo-style bars, gives TradingView's values.
 Run after touching turtle_live/indicators.py or radar.py:   python test_radar_matches_tradingview.py
 """
 import sys
+from datetime import datetime, timezone
 
-from turtle_live.indicators import latest_swing_low, supertrend, zigzag
+from turtle_live.indicators import ath_swing_low, latest_swing_low, supertrend, zigzag
 
 null = None
 CASES = {
@@ -70,11 +71,11 @@ def check_muhurat_fill():
     Yahoo has no candle for the 8 Nov 2026 Diwali Muhurat session. Rebuild
     LENSKART the way Yahoo serves it (that candle missing), let the radar put
     it back from turtle_live/special_sessions.json, and it must land on
-    TradingView's own values: swing low 701.50 under the turned rule, and
-    Supertrend 655.38. Without the fill it reads 648.15 and 653.92.
+    TradingView's own values: Supertrend 655.38 and, as that session's close
+    (732.30) is what confirmed the 762.75 all-time high, a swing low of 648.15.
+    Without the fill they read 653.92 and 667.25.
     """
     import pandas as pd
-    from turtle_live.indicators import turned_swing_low
     from turtle_live.radar import add_special_sessions, load_special_sessions
 
     d = CASES['LENSKART']
@@ -85,17 +86,39 @@ def check_muhurat_fill():
     filled, missing = add_special_sessions('LENSKART', yahoo_like, load_special_sessions())
     h, l, c = list(filled['High']), list(filled['Low']), list(filled['Close'])
     st, _ = supertrend(h, l, c, 4.0, 15)
-    low, _turn = turned_swing_low(zigzag(h, l, 5.0, 9))
+    days = [ix.date().isoformat() for ix in filled.index]
+    low = ath_swing_low(days, h, l, c, zigzag(h, l, 5.0, 9))
     _, missing_other = add_special_sessions('NOTSTORED', yahoo_like, load_special_sessions())
-    ok = (len(filled) == len(frame) and not missing and low['price'] == 701.5
+    ok = (len(filled) == len(frame) and not missing and low['low'] == 648.15
           and round(st[-1], 2) == 655.38 and missing_other and missing_other[0]['date'] == '2026-11-08')
-    print(f"Muhurat fill (LENSKART): swing low {low['price']}, Supertrend {round(st[-1], 2)}, "
+    print(f"Muhurat fill (LENSKART): swing low {low['low']}, Supertrend {round(st[-1], 2)}, "
           f"bars {len(filled)}/{len(frame)}; unstored symbol flagged: {bool(missing_other)}")
+    return ok
+
+
+def check_ath_rule():
+    """
+    The Exit Radar's swing low on LENSKART in autumn 2026, the case the rule was
+    agreed on: 762.75 is touched on 5 Nov without a close above the 725 high,
+    so nothing moves until the close of 8 Nov.
+    """
+    d = CASES['LENSKART']
+    days = [datetime.fromtimestamp(t + 19800, timezone.utc).date().isoformat() for t in d['t']]
+    want = {'2026-09-17': (697.6, 626.15), '2026-09-18': (725, 667.25), '2026-11-05': (725, 667.25),
+            '2026-11-08': (762.75, 648.15), days[-1]: (762.75, 648.15)}
+    ok = True
+    for day, (ref, low) in want.items():
+        n = days.index(day) + 1
+        # The low is picked from pivots known today; one made days before the close is confirmed only later.
+        st = ath_swing_low(days, d['h'], d['l'], d['c'], zigzag(d['h'], d['l'], 5.0, 9), upto=n)
+        ok = ok and (st['ref'], st['low']) == (ref, low)
+        print(f"  {day}: ATH reference {st['ref']}, swing low {st['low']}" + ('' if (st['ref'], st['low']) == (ref, low) else f'  WANTED {ref}, {low}'))
     return ok
 
 
 if __name__ == '__main__':
     ok = all([check(name, d) for name, d in CASES.items()])
     ok = check_muhurat_fill() and ok
+    ok = check_ath_rule() and ok
     print('Matches TradingView bar for bar.' if ok else 'DIFFERS FROM TRADINGVIEW.')
     sys.exit(0 if ok else 1)

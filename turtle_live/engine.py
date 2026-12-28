@@ -28,6 +28,7 @@ import logging
 import sqlite3
 import threading
 import time
+from contextlib import contextmanager
 from datetime import datetime, timedelta, time as dtime
 
 from scanner_engine import (analyse_hits, annotate_profit_flags, detect_ath_hits,
@@ -56,6 +57,28 @@ SECTION_ORDER = ('go_fund', 'go_prop', 'at_ath', 'no_entry')
 
 
 # ------------------------------------------------------------------ helpers
+
+# The scan and the radar both download from Yahoo every 15 minutes, started by
+# the same tick. They take turns: older yfinance versions keep a download's
+# state in module globals, so two at once can mix their results.
+_price_lock = threading.Lock()
+
+
+@contextmanager
+def price_turn(beat):
+    """Wait for the other price job, keeping this run's heartbeat fresh. Never waits past 10 minutes."""
+    got = False
+    for _ in range(40):
+        got = _price_lock.acquire(timeout=15)
+        if got:
+            break
+        beat('Waiting for the other price update...')
+    try:
+        yield
+    finally:
+        if got:
+            _price_lock.release()
+
 
 def _autocommit_conn():
     """Connection with manual transactions, for the BEGIN IMMEDIATE claim."""
@@ -237,6 +260,11 @@ def _no_data(run_id, session, universe_size):
 
 def execute_run(run_id):
     """Run one live scan and publish it. Never raises; failures are recorded."""
+    with price_turn(lambda message: _beat(run_id, message)):
+        _execute_run(run_id)
+
+
+def _execute_run(run_id):
     try:
         conn = get_db()
         try:

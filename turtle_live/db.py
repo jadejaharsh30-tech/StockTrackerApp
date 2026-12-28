@@ -121,8 +121,9 @@ CREATE TABLE IF NOT EXISTS radar_runs (
     finished_at  TEXT,
     heartbeat    REAL,
     message      TEXT,
-    session_date TEXT,            -- latest completed session the prices belong to
-    symbols      INTEGER
+    session_date TEXT,            -- latest session the prices belong to
+    symbols      INTEGER,
+    live         INTEGER          -- 1: read during the day; 0/NULL: the daily refresh on settled closes
 );
 
 -- Computed technicals per symbol (not per fund: a stock held by two funds has
@@ -223,6 +224,9 @@ def ensure_tables(conn=None):
                           ('score', 'REAL')):
             if col not in cols:
                 conn.execute(f'ALTER TABLE stock_cards ADD COLUMN {col} {kind}')
+        # radar_runs started with daily refreshes only.
+        if 'live' not in {r[1] for r in conn.execute('PRAGMA table_info(radar_runs)')}:
+            conn.execute('ALTER TABLE radar_runs ADD COLUMN live INTEGER')
         # tm_symbols started without the industry column.
         if 'industry' not in {r[1] for r in conn.execute('PRAGMA table_info(tm_symbols)')}:
             conn.execute('ALTER TABLE tm_symbols ADD COLUMN industry TEXT')
