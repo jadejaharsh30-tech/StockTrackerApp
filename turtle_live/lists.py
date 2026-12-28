@@ -26,9 +26,10 @@ from datetime import datetime
 
 import pandas as pd
 from flask import jsonify, render_template, request
-from flask_login import current_user, login_required
+from flask_login import current_user
 
 from . import bp
+from .access import admin_required, is_admin
 from .db import ensure_tables, get_db
 
 FUNDS = (('WM', 'WealthMantra'), ('GM', 'GrowthMantra'), ('PM', 'ProfitMantra'))
@@ -454,7 +455,9 @@ def _inject_fno_reminder():
         conn = get_db()
         try:
             status = list_status(conn)
-            return {'fno_reminder': fno_reminder_text(status),
+            admin = is_admin()
+            return {'live_admin': admin,
+                    'fno_reminder': fno_reminder_text(status) if admin else None,
                     'fno_list_on': status['fno'] is not None and fno_list_active(conn)}
         finally:
             conn.close()
@@ -465,7 +468,7 @@ def _inject_fno_reminder():
 # ---------------------------------------------------------------- routes
 
 @bp.route('/lists')
-@login_required
+@admin_required
 def lists_page():
     conn = get_db()
     try:
@@ -488,7 +491,7 @@ def lists_page():
 
 
 @bp.route('/lists/futures', methods=['POST'])
-@login_required
+@admin_required
 def futures_save():
     """The futures box as typed: symbols split by commas, spaces or new lines."""
     text = (request.get_json(silent=True) or {}).get('text')
@@ -504,7 +507,7 @@ def futures_save():
 
 
 @bp.route('/lists/funds/preview', methods=['POST'])
-@login_required
+@admin_required
 def funds_preview():
     file = request.files.get('file')
     if not file or not file.filename:
@@ -517,7 +520,7 @@ def funds_preview():
 
 
 @bp.route('/lists/funds/apply', methods=['POST'])
-@login_required
+@admin_required
 def funds_apply():
     data = request.get_json(silent=True) or {}
     raw = data.get('funds') or {}
@@ -540,7 +543,7 @@ def funds_apply():
 
 
 @bp.route('/lists/fno/preview', methods=['POST'])
-@login_required
+@admin_required
 def fno_preview():
     file = request.files.get('file')
     if not file or not file.filename:
@@ -560,7 +563,7 @@ def fno_preview():
 
 
 @bp.route('/lists/fno/apply', methods=['POST'])
-@login_required
+@admin_required
 def fno_apply():
     data = request.get_json(silent=True) or {}
     symbols = parse_symbol_column(data.get('symbols') or [], detect_header=False)['symbols']
@@ -575,7 +578,7 @@ def fno_apply():
 
 
 @bp.route('/lists/tm/preview', methods=['POST'])
-@login_required
+@admin_required
 def tm_preview():
     file = request.files.get('file')
     if not file or not file.filename:
@@ -597,7 +600,7 @@ def tm_preview():
 
 
 @bp.route('/lists/tm/apply', methods=['POST'])
-@login_required
+@admin_required
 def tm_apply():
     data = request.get_json(silent=True) or {}
     symbols = parse_symbol_column(data.get('symbols') or [], detect_header=False)['symbols']

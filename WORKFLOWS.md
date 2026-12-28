@@ -1444,6 +1444,11 @@ change to its code shows after a restart of this app.
 - **Shared link** (`/live/s/<token>/mastersheet/`): the project's viewer
   password. Never more than viewing, whichever password is typed. Off while
   either password is still the default in the project's config.py.
+- **The same account is the admin for Turtle Live** (`access.py`): Live Settings and
+  its buttons, the Fund & F&O lists and Fund Review editing refuse every other
+  login (Fund Review opens read-only for them). Where the mastersheet isn't
+  installed or names nobody, the admin is the scan list's owner, so nobody is
+  locked out. Exit Radar overrides are still open to any login.
 - Its cookies are signed with a key derived from this app's, never its default.
 - Its month-end job (`month_end_job.py`) isn't run from here.
 

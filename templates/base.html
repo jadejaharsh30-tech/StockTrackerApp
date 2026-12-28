@@ -1500,7 +1500,7 @@
                         <div class="dropdown-content">
                             <a href="{{ url_for('go_list') }}">🚀 GO List (Breakouts)</a>
                             <a href="{{ url_for('ath_scanner') }}">⚡ ATH Scanner</a>
-                            <a href="{{ url_for('live.lists_page') }}">📋 Fund &amp; F&amp;O Lists</a>
+                            {% if live_admin %}<a href="{{ url_for('live.lists_page') }}">📋 Fund &amp; F&amp;O Lists</a>{% endif %}
                             <a href="{{ url_for('alerts') }}">🔔 Price Alerts</a>
                         </div>
                     </li>

@@ -1,9 +1,10 @@
 """
 Routes for Fund Review (fund_review.py).
 
-  /live/funds                    the page (login): edit, sync, settings, ledger
+  /live/funds                    the page: edit, sync, settings, ledger for the admin account
+                                 (access.py); read-only for any other login
   /live/s/<token>/funds          the same page read-only, on the team link
-  /live/funds/api/...            sync, sheet links, edits, uploads, the ledger (login)
+  /live/funds/api/...            sync, sheet links, edits, uploads, the ledger (admin account)
   /live/s/<token>/funds/api/snapshots/<id>   a saved snapshot, read-only
 
 The page is standalone (it keeps the look of the dashboard it replaces), so it
@@ -14,6 +15,7 @@ from flask_login import current_user, login_required
 
 from . import bp
 from . import fund_review as fr
+from .access import REFUSED, admin_required, is_admin
 from .views import _check_token, _owner_and_secrets, _tick
 
 
@@ -22,8 +24,10 @@ def _boot(public, token=None):
     boot['public'] = public
     boot['names'] = dict(fr.FUNDS)
     if public:
-        boot['api'] = {'snapshot': url_for('live.public_fund_snapshot', token=token, snap_id=0)}
-        boot['home'] = url_for('live.public_scanner', token=token)
+        # The team link, or (no token) a login that isn't the admin's.
+        boot['api'] = {'snapshot': url_for('live.public_fund_snapshot', token=token, snap_id=0) if token
+                       else url_for('live.fund_api_snapshot', snap_id=0)}
+        boot['home'] = url_for('live.public_scanner', token=token) if token else url_for('live.scanner')
     else:
         boot['api'] = {
             'state': url_for('live.fund_api_state'), 'sync': url_for('live.fund_api_sync'),
@@ -43,7 +47,8 @@ def _boot(public, token=None):
 def fund_review():
     _owner_and_secrets()
     _tick()
-    return render_template('live/fund_review.html', public=False, boot=_boot(False))
+    view_only = not is_admin()
+    return render_template('live/fund_review.html', public=view_only, boot=_boot(view_only))
 
 
 @bp.route('/s/<token>/funds')
@@ -76,13 +81,13 @@ def _json():
 
 
 @bp.route('/funds/api/state')
-@login_required
+@admin_required
 def fund_api_state():
     return jsonify(fr.page_state(public=False))
 
 
 @bp.route('/funds/api/sync', methods=['POST'])
-@login_required
+@admin_required
 def fund_api_sync():
     results = fr.manual_sync()
     if results is None:
@@ -93,7 +98,7 @@ def fund_api_sync():
 
 
 @bp.route('/funds/api/sheets', methods=['POST'])
-@login_required
+@admin_required
 def fund_api_sheets():
     from .db import get_db
     conn = get_db()
@@ -107,7 +112,7 @@ def fund_api_sheets():
 
 
 @bp.route('/funds/api/rows/<fund>', methods=['POST'])
-@login_required
+@admin_required
 def fund_api_rows(fund):
     """A sheet read in the browser (Excel upload, or a CSV Google wouldn't serve the server)."""
     fund, body = _fund(fund), _json()
@@ -128,7 +133,7 @@ def fund_api_rows(fund):
 
 
 @bp.route('/funds/api/current/<fund>', methods=['POST'])
-@login_required
+@admin_required
 def fund_api_current(fund):
     """Edits made on the live page (labels, PRI, MTD values, and stock lists if no sync intervened)."""
     fund, body = _fund(fund), _json()
@@ -141,7 +146,7 @@ def fund_api_current(fund):
 
 
 @bp.route('/funds/api/snapshots', methods=['POST'])
-@login_required
+@admin_required
 def fund_api_snapshots():
     body = _json()
     try:
@@ -158,6 +163,8 @@ def fund_api_snapshots():
 @login_required
 def fund_api_snapshot(snap_id):
     if request.method == 'DELETE':
+        if not is_admin():
+            return jsonify({'error': REFUSED}), 403
         if not fr.delete_snapshot(snap_id):
             abort(404)
         return jsonify({'snapshots': fr.list_snapshots()})
@@ -168,7 +175,7 @@ def fund_api_snapshot(snap_id):
 
 
 @bp.route('/funds/api/export')
-@login_required
+@admin_required
 def fund_api_export():
     from .clock import now_ist
     resp = jsonify(fr.export_ledger())
@@ -177,7 +184,7 @@ def fund_api_export():
 
 
 @bp.route('/funds/api/export-html', methods=['POST'])
-@login_required
+@admin_required
 def fund_api_export_html():
     """Export HTML: the page as shown, with the ledger, as one file that opens on its own."""
     from .clock import now_ist
@@ -191,7 +198,7 @@ def fund_api_export_html():
 
 
 @bp.route('/funds/api/import', methods=['POST'])
-@login_required
+@admin_required
 def fund_api_import():
     data = request.get_json(silent=True)
     try:

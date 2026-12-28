@@ -9,8 +9,8 @@ Routes for Turtle Live.
   /live/funds                Fund Review (also /live/s/<token>/funds), see fund_review_views.py
   /live/mastersheet/         the PMS Mastersheet project (admin account; shared link by password), see mastersheet.py
   /live/how                  How it works (also /live/s/<token>/how)
-  /live/settings             sharing, scheduler key, the automatic jobs and their logs (login)
-  /live/api/...              page state, manual runs, settings      (login)
+  /live/settings             sharing, scheduler key, the automatic jobs and their logs (admin account, access.py)
+  /live/api/...              page state (login); manual runs, settings (admin account)
   /live/cron/<job>           the schedule: tick (everything), or scan|morning|radar|profit
 
 Everything runs on its own: jobs.tick() starts whatever is due, and is called
@@ -22,6 +22,7 @@ from flask import abort, jsonify, redirect, render_template, request, url_for
 from flask_login import current_user, login_required
 
 from . import baselines, bp, card, clock, engine, fund_review, jobs, mastersheet, radar
+from .access import admin_required, is_admin
 from .db import ensure_tables, get_db
 from .settings import (CRON_KEY, OWNER, SHARE_TOKEN, get_or_create_secret, get_setting,
                        regenerate_secret, secret_matches, set_setting)
@@ -38,7 +39,7 @@ def _tabs(public, token=None):
     return {'scanner': url_for('live.scanner'), 'radar': url_for('live.radar_page'),
             'stock': url_for('live.stock_page'), 'funds': url_for('live.fund_review'),
             'sheet': url_for('live.mastersheet') if mastersheet.is_admin() and not mastersheet.problem() else None,
-            'how': url_for('live.how'), 'settings': url_for('live.settings_page')}
+            'how': url_for('live.how'), 'settings': url_for('live.settings_page') if is_admin() else None}
 
 
 def _tick():
@@ -109,7 +110,7 @@ def public_state(token):
 
 
 @bp.route('/api/run', methods=['POST'])
-@login_required
+@admin_required
 def api_run():
     run_id, reason = engine.try_start('manual', force=True)
     if run_id:
@@ -118,7 +119,7 @@ def api_run():
 
 
 @bp.route('/api/settings/<action>', methods=['POST'])
-@login_required
+@admin_required
 def api_settings(action):
     conn = get_db()
     try:
@@ -136,7 +137,7 @@ def api_settings(action):
 
 
 @bp.route('/api/morning', methods=['POST'])
-@login_required
+@admin_required
 def api_morning():
     started = baselines.start_morning_job('manual')
     return jsonify({'success': started,
@@ -208,7 +209,7 @@ def public_radar_state(token):
 
 
 @bp.route('/radar/api/run', methods=['POST'])
-@login_required
+@admin_required
 def radar_run():
     run_id, reason = radar.try_start('manual', force=True)
     if run_id:
@@ -321,7 +322,7 @@ def public_how(token):
 
 
 @bp.route('/settings')
-@login_required
+@admin_required
 def settings_page():
     share, cron_key = _owner_and_secrets()
     conn = get_db()
@@ -346,7 +347,7 @@ def settings_page():
 
 
 @bp.route('/api/jobs')
-@login_required
+@admin_required
 def api_jobs():
     """Settings page: which jobs are running now."""
     conn = get_db()
@@ -357,7 +358,7 @@ def api_jobs():
 
 
 @bp.route('/api/job/<job>', methods=['POST'])
-@login_required
+@admin_required
 def api_job(job):
     """Settings page: run an automatic job now."""
     if job == 'scan':
