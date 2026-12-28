@@ -891,11 +891,16 @@ Everything below was agreed with the user; record changes here.
 - Public pages are **read-only, no login, behind an unguessable token in the
   URL**. Uploads, manual runs and overrides need the admin account (§8.9).
 - **Everything runs on its own** (the user's requirement: nothing manual). One
-  clock, `jobs.tick()`, starts whatever is due (§8.7). The schedule (GitHub
-  Actions, free for this public repo) calls `/live/cron/tick` every 15 minutes
-  with the scheduler key; every page view and poll calls the same tick, so an
-  open page keeps things moving if GitHub pauses the schedule (it does after 60
-  days without commits). The schedule is `.github/workflows/live-tick.yml`:
+  clock, `jobs.tick()`, starts whatever is due (§8.7). The schedule calls
+  `/live/cron/tick` every 15 minutes with the scheduler key; every page view and
+  poll calls the same tick, so an open page keeps things moving too.
+  **The schedule is cron-job.org** (the user's free account; POST, `X-Live-Key`
+  header, `*/15 7-16 * * *` in Asia/Kolkata). GitHub Actions was the first choice
+  but doesn't keep to its times: from 18 to 28 December 2026 it made about 3 of
+  the day's 37 calls, the first around 14:00 IST, so the 07:30-08:30 jobs waited
+  for someone to open a page. It stays as a backup (and pauses after 60 days
+  without commits). A new scheduler key must be updated in both places.
+  The backup is `.github/workflows/live-tick.yml`:
   every 15 minutes from 02:00 to 10:45 UTC plus 11:00 UTC (07:30–16:30 IST),
   daily, plus a manual "Run workflow" button. It POSTs to the live site's
   `/live/cron/tick` with the repository secret `LIVE_KEY` (the scheduler key from
@@ -1049,10 +1054,7 @@ the old link 404s. The scheduler key rotates the same way.
   It stands aside entirely while an EOD scan or profit refresh runs. Its
   summary (`live_settings.morning_last`) is shown in the settings panel.
 
-**Still to do at the end of the build:** the GitHub Actions workflow file and
-setup steps: the scheduler key as a repository secret, and one cron calling
-`/live/cron/tick` every 15 minutes from 07:30 to 16:30 IST (`*/15 2-10 * * *`
-plus `0 11 * * *` in UTC). The old per-job routes (`/live/cron/scan|morning|radar|profit`)
+The schedule itself is described in §8.1. The old per-job routes (`/live/cron/scan|morning|radar|profit`)
 still work.
 
 ### 8.5 Exit Radar (Phase 3, done)
