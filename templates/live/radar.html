@@ -60,10 +60,10 @@
 <script>
 {
     const { esc, num, signed, day, longDay, stamp, hold } = LV;
-    const IS_PUBLIC = {{ 'true' if public else 'false' }};
+    const CAN_EDIT = {{ 'true' if can_edit else 'false' }};   // the admin account only
     const STOCK_BASE = {{ stock_base | tojson }};
     const STATE_URL = {{ state_url | tojson }};
-    const OVERRIDE_URL = {{ (url_for('live.radar_override') if not public else '') | tojson }};
+    const OVERRIDE_URL = {{ (url_for('live.radar_override') if can_edit else '') | tojson }};
     let STATE = {{ state | tojson }};
     let shownRunId;
     const LABELS = { profit: 'Qtr profit', supertrend: 'Supertrend', swing: 'Swing low' };
@@ -89,10 +89,10 @@
         return `Low of ${day(r.swing_low_date)}, before the ATH of ${num(r.ath_ref)} (${day(r.ath_ref_date)})`
             + (r.ath_touch ? `. Touched ${num(r.ath_touch)} on ${day(r.ath_touch_date)} without closing above it` : '');
     }
-    // Class names for an overridable cell, plus its data attributes when logged in (ends inside the class attribute).
+    // Class names for an overridable cell, plus its data attributes for the admin (ends inside the class attribute).
     const edit = (r, field) => {
         const tip = field === 'swing_low' ? lowTip(r) : '';
-        if (IS_PUBLIC || r.error) return `${isRev(r, field)}" title="${esc(tip)}`;
+        if (!CAN_EDIT || r.error) return `${isRev(r, field)}" title="${esc(tip)}`;
         return `${isRev(r, field)} ed" data-sym="${esc(r.symbol)}" data-field="${field}" title="${esc(tip ? tip + '. ' : '')}Click to override`;
     };
     function symHtml(r, showNames) {
@@ -239,7 +239,7 @@
         pollTimer = setTimeout(poll, STATE && STATE.running ? 8000 : 120000);
     }
 
-    // ---------------- overrides (logged in): a popover that grows from the click ----------------
+    // ---------------- overrides (admin only): a popover that grows from the click ----------------
     function closePop() { const p = document.getElementById('ovPop'); if (p) { p.classList.remove('on'); setTimeout(() => p.remove(), 150); } }
     async function save(symbol, field, value) {
         const d = await (await fetch(OVERRIDE_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -281,7 +281,7 @@
         pop.style.transformOrigin = `${ev.pageX - left}px ${ev.pageY - top}px`;
         requestAnimationFrame(() => pop.classList.add('on'));
     }
-    document.getElementById('body').addEventListener('click', e => { const el = e.target.closest('.ed'); if (el && !IS_PUBLIC) openOverride(e, el); });
+    document.getElementById('body').addEventListener('click', e => { const el = e.target.closest('.ed'); if (el && CAN_EDIT) openOverride(e, el); });
     document.addEventListener('click', closePop);
 
     render(STATE, true);

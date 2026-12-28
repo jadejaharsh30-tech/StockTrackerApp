@@ -889,7 +889,7 @@ Everything below was agreed with the user; record changes here.
 - PythonAnywhere **Beginner** plan, kept as is: one web app, no always-on tasks,
   scheduler at most daily. So the module lives inside this app.
 - Public pages are **read-only, no login, behind an unguessable token in the
-  URL**. Uploads, manual runs and overrides need the logged-in app.
+  URL**. Uploads, manual runs and overrides need the admin account (§8.9).
 - **Everything runs on its own** (the user's requirement: nothing manual). One
   clock, `jobs.tick()`, starts whatever is due (§8.7). The schedule (GitHub
   Actions, free for this public repo) calls `/live/cron/tick` every 15 minutes
@@ -1173,7 +1173,7 @@ holding is bought within 90 days of a Muhurat session. Fetching values from Trad
 the app: there is no public API, PythonAnywhere's free plan only reaches
 whitelisted hosts, and the unofficial scrapers break TradingView's terms.
 
-**Overrides** (`radar_overrides`, logged in, click the cell): the Supertrend
+**Overrides** (`radar_overrides`, admin account only, click the cell): the Supertrend
 rating (Positive/Negative) or the swing-low price, recorded with the date, the
 user and the computed value at the time (`basis`). It applies wherever the
 stock is held. When a settled refresh computes a different value than `basis` (the
@@ -1445,10 +1445,10 @@ change to its code shows after a restart of this app.
   password. Never more than viewing, whichever password is typed. Off while
   either password is still the default in the project's config.py.
 - **The same account is the admin for Turtle Live** (`access.py`): Live Settings and
-  its buttons, the Fund & F&O lists and Fund Review editing refuse every other
-  login (Fund Review opens read-only for them). Where the mastersheet isn't
+  its buttons, the Fund & F&O lists, Exit Radar overrides and Fund Review editing
+  refuse every other login (the radar and Fund Review open read-only for them). Where the mastersheet isn't
   installed or names nobody, the admin is the scan list's owner, so nobody is
-  locked out. Exit Radar overrides are still open to any login.
+  locked out.
 - Its cookies are signed with a key derived from this app's, never its default.
 - Its month-end job (`month_end_job.py`) isn't run from here.
 

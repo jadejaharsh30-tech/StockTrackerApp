@@ -179,7 +179,7 @@ def radar_page():
     _owner_and_secrets()
     _tick()
     return render_template(
-        'live/radar.html', state=radar.state(public=False), public=False,
+        'live/radar.html', state=radar.state(public=False), public=False, can_edit=is_admin(),
         state_url=url_for('live.radar_state'),
         active_page='live', tabs=_tabs(False), tab='radar', stock_base=url_for('live.stock_page'))
 
@@ -189,7 +189,7 @@ def public_radar(token):
     _check_token(token)
     _tick()
     return render_template(
-        'live/radar.html', state=radar.state(public=True), public=True,
+        'live/radar.html', state=radar.state(public=True), public=True, can_edit=False,
         state_url=url_for('live.public_radar_state', token=token), embed_mode=True,
         tabs=_tabs(True, token), tab='radar', stock_base=url_for('live.public_stock', token=token))
 
@@ -218,7 +218,7 @@ def radar_run():
 
 
 @bp.route('/radar/api/override', methods=['POST'])
-@login_required
+@admin_required
 def radar_override():
     data = request.get_json(silent=True) or {}
     symbol = (data.get('symbol') or '').strip().upper()
@@ -312,13 +312,13 @@ def public_stock_api(token, symbol):
 @bp.route('/how')
 @login_required
 def how():
-    return render_template('live/how.html', public=False, active_page='live', tabs=_tabs(False), tab='how')
+    return render_template('live/how.html', public=False, can_edit=is_admin(), active_page='live', tabs=_tabs(False), tab='how')
 
 
 @bp.route('/s/<token>/how')
 def public_how(token):
     _check_token(token)
-    return render_template('live/how.html', public=True, embed_mode=True, tabs=_tabs(True, token), tab='how')
+    return render_template('live/how.html', public=True, can_edit=False, embed_mode=True, tabs=_tabs(True, token), tab='how')
 
 
 @bp.route('/settings')

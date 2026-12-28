@@ -1,6 +1,7 @@
 """
 Who may change what every account shares in Turtle Live: Live Settings, the
-Fund & F&O lists and Fund Review. Sign-up is open, so being logged in isn't enough.
+Fund & F&O lists, Exit Radar overrides and Fund Review. Sign-up is open, so
+being logged in isn't enough.
 
 The admin is the account named in ADMIN_ACCOUNT in the PMS Mastersheet project's
 config.py, matched exactly. Where that project isn't installed, or names nobody,
