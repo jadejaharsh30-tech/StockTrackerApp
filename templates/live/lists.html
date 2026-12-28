@@ -68,6 +68,20 @@
         </div>
         <div class="preview" id="fundsPreview"></div>
 
+        {% if fund_differences %}
+        <div class="preview" id="mismatch" style="display: block;">
+            <b>⚠ Doesn't match the PMS Mastersheet</b>
+            {% for d in fund_differences %}
+            <div style="margin-top: 6px;"><b class="fund-{{ d.code }}">{{ d.code }}</b>
+                {% if d.live_only %}<div>Only in this list: {{ d.live_only | join(', ') }}</div>{% endif %}
+                {% if d.sheet_only %}<div>Only in the mastersheet: {{ d.sheet_only | join(', ') }}</div>{% endif %}
+            </div>
+            {% endfor %}
+        </div>
+        {% elif fund_differences is not none and fund_differences is defined %}
+        <div class="legend">✓ Matches the PMS Mastersheet.</div>
+        {% endif %}
+
         {% set any_holdings = holdings.WM or holdings.GM or holdings.PM %}
         {% if any_holdings %}
         <div class="fund-cols">

@@ -7,6 +7,7 @@ Routes for Turtle Live.
                              /live/s/<token>/stock/<symbol> read-only, no search, and only
                              for stocks whose page the jobs have already built
   /live/funds                Fund Review (also /live/s/<token>/funds), see fund_review_views.py
+  /live/mastersheet/         the PMS Mastersheet project (admin account; shared link by password), see mastersheet.py
   /live/how                  How it works (also /live/s/<token>/how)
   /live/settings             sharing, scheduler key, the automatic jobs and their logs (login)
   /live/api/...              page state, manual runs, settings      (login)
@@ -20,7 +21,7 @@ pauses schedules in a repository with no commits for 60 days).
 from flask import abort, jsonify, redirect, render_template, request, url_for
 from flask_login import current_user, login_required
 
-from . import baselines, bp, card, clock, engine, fund_review, jobs, radar
+from . import baselines, bp, card, clock, engine, fund_review, jobs, mastersheet, radar
 from .db import ensure_tables, get_db
 from .settings import (CRON_KEY, OWNER, SHARE_TOKEN, get_or_create_secret, get_setting,
                        regenerate_secret, secret_matches, set_setting)
@@ -32,9 +33,11 @@ def _tabs(public, token=None):
         return {'scanner': url_for('live.public_scanner', token=token),
                 'radar': url_for('live.public_radar', token=token),
                 'funds': url_for('live.public_fund_review', token=token),
+                'sheet': None if mastersheet.share_problem() else url_for('live.public_mastersheet', token=token),
                 'how': url_for('live.public_how', token=token)}
     return {'scanner': url_for('live.scanner'), 'radar': url_for('live.radar_page'),
             'stock': url_for('live.stock_page'), 'funds': url_for('live.fund_review'),
+            'sheet': url_for('live.mastersheet') if mastersheet.is_admin() and not mastersheet.problem() else None,
             'how': url_for('live.how'), 'settings': url_for('live.settings_page')}
 
 
@@ -337,7 +340,7 @@ def settings_page():
     scan, rad = engine.state(public=False), radar.state(public=False)
     return render_template(
         'live/settings.html', public=False, active_page='live', tabs=_tabs(False), tab='settings',
-        scan=scan, rad=rad, info=info, share_path=url_for('live.public_scanner', token=share),
+        scan=scan, rad=rad, info=info, sheet=mastersheet.status(), share_path=url_for('live.public_scanner', token=share),
         cron_key=cron_key, tick_path=url_for('live.cron', job='tick'),
         lists_url=url_for('live.lists_page'))
 

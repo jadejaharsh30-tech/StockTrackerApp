@@ -1466,6 +1466,7 @@
                             <a href="{{ url_for('live.radar_page') }}">🎯 Exit Radar</a>
                             <a href="{{ url_for('live.stock_page') }}">🔎 Stock Detail</a>
                             <a href="{{ url_for('live.fund_review') }}">📊 Fund Review</a>
+                            {% if mastersheet_url %}<a href="{{ mastersheet_url }}">🧾 PMS Mastersheet</a>{% endif %}
                         </div>
                     </li>
 
@@ -1528,6 +1529,13 @@
                         background: #fef3c7; color: #92400e; border: 1px solid #fcd34d; font-size: 0.92em;">
                 ⏰ {{ fno_reminder }}
                 <a href="{{ url_for('live.lists_page') }}" style="color: #92400e; font-weight: 700;">Upload the F&amp;O list →</a>
+            </div>
+            {% endif %}
+            {% if fund_differences and not embed_mode %}
+            <div style="margin-bottom: 1em; padding: 10px 14px; border-radius: var(--border-radius);
+                        background: #fef3c7; color: #92400e; border: 1px solid #fcd34d; font-size: 0.92em;">
+                ⚠ Fund list and PMS Mastersheet don't match: {% for d in fund_differences %}{{ d.code }} {{ d.live_only | length + d.sheet_only | length }}{{ ' · ' if not loop.last }}{% endfor %}
+                <a href="{{ url_for('live.lists_page') }}#mismatch" style="color: #92400e; font-weight: 700;">See which →</a>
             </div>
             {% endif %}
             {% with messages = get_flashed_messages(with_categories=true) %}

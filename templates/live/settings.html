@@ -105,6 +105,13 @@
         <a href="{{ lists_url }}">Upload lists</a></div>
 </div>
 
+<div class="panel">
+    <h3>PMS Mastersheet</h3>
+    <div style="font-size: 0.88rem;">{% if sheet.problem %}<span class="muted">Off: {{ sheet.problem }}</span>
+        {% else %}Full access: {% if sheet.admin %}<b>{{ sheet.admin }}</b>{% else %}<span class="bad">nobody yet</span>, set ADMIN_ACCOUNT in its config.py{% endif %} ·
+        Read-only link: {% if sheet.share_problem %}<span class="bad">off</span>, {{ sheet.share_problem }}{% else %}asks for the viewer password{% endif %}{% endif %}</div>
+</div>
+
 <details class="panel">
     <summary style="cursor: pointer; font-weight: 700;">Recent runs</summary>
     <div style="font-weight: 600; margin: 8px 0 4px;">Live scan</div>

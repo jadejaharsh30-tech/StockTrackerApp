@@ -2,3 +2,5 @@ __pycache__/
 # The app's login-cookie key (app.py, _load_secret_key): created on first start, never committed.
 .flask_secret_key
 .flask_secret_key.*.tmp
+# Where the PMS Mastersheet project is on this computer (turtle_live/mastersheet.py), if not beside this folder.
+.mastersheet_path
