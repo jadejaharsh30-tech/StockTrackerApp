@@ -48,6 +48,7 @@
                      font: 700 0.78rem/1.6 Inter, sans-serif; color: #fff; background: var(--g); vertical-align: 2px; }
         .lv-ph a.pc { display: block; padding: 10px 12px; border-bottom: 1px solid var(--border-color); color: inherit; text-decoration: none; }
         .lv-ph a.pc:last-child { border-bottom: 0; }
+        .lv-ph a.pc.fut { background: var(--fut-bg); box-shadow: inset 3px 0 0 var(--fut); }
         .lv-ph a.pc.held { background: var(--held-bg); box-shadow: inset 3px 0 0 var(--amber); }
         .lv-ph .r { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
         .lv-ph .r + .r { margin-top: 3px; }
@@ -92,8 +93,8 @@
                     ['profit_ttm_ath', 'ATH TTM', 'TTM profit at or above the best financial year'],
                     ['profit_qtr_ath', 'ATH Qtr', "Latest quarter's profit at its all-time high"]];
     const score = r => CHECKS.filter(([k]) => r[k] === 'Y').length;
-    // Stock, Prev ATH, Close, vs ATH, the four checks, Score, Candle, Category (%, the same in every group's card)
-    const COL_WIDTHS = [31, 8, 8, 7.5, 6.5, 6.5, 6.5, 6.5, 5.5, 5.5, 8.5];
+    // Stock, Prev ATH, Close, vs ATH, the four checks, RS rank, Score, Candle, Category (%, the same in every group's card)
+    const COL_WIDTHS = [26, 8, 8, 7.5, 6.5, 6.5, 6.5, 6.5, 6, 5, 5, 8.5];
     // The group already says GO / Waiting / No entry, so the row only names the category.
     const signal = r => r.trigger === 'GO' ? ['sig-go', r.category]
         : r.category && r.category !== 'NO ENTRY' ? ['sig-wait', r.category] : ['sig-no', '—'];
@@ -132,6 +133,7 @@
         const held = (r.funds || []).length > 0;
         let stock = `<a class="tk" href="${STOCK_BASE}/${encodeURIComponent(r.symbol)}">${esc(r.symbol)}</a>`;
         for (const f of (r.funds || [])) stock += `<span class="lv-fb ${esc(f)}" title="Held in ${esc(f)}">${esc(f)}</span>`;
+        if (r.futures) stock += '<span class="lv-fb FUT" title="Held in futures">FUT</span>';
         if (r.fno) stock += '<span class="lv-fb FNO" title="F&O stock">F&amp;O</span>';
         if (r.is_new) stock += `<span class="lv-fb NEW" title="New since ${esc(sinceAt)}">new</span>`;
         if (showNames) stock += `<span class="lv-co">${esc(r.name)}</span>`;
@@ -141,7 +143,7 @@
         const rsTip = r.current_rs !== null && r.current_rs !== undefined
             ? `RS ${num(r.current_rs)} vs its high ${num(r.ath_rs)} over ${r.rs_window} sessions` : 'RS not available';
         const [cls, text] = signal(r);
-        return `<tr class="${held ? 'held' : ''} ${isNew ? 'lv-new' : ''}">
+        return `<tr class="${held ? 'held' : r.futures ? 'fut' : ''} ${isNew ? 'lv-new' : ''}">
             <td>${stock}</td>
             <td class="num">${num(r.trigger_price)}</td>
             <td class="num ${moved ? (r.ltp > prev.ltp ? 'lv-flash-up' : 'lv-flash-dn') : ''}">${close}</td>
@@ -150,6 +152,7 @@
             ${check(r, 'ath_outperformance', rsTip)}
             ${check(r, 'profit_ttm_ath', CHECKS[2][2])}
             ${check(r, 'profit_qtr_ath', CHECKS[3][2])}
+            <td class="num" title="${esc(rsTip)}">${r.rs_rank ?? '–'}</td>
             <td class="num"><b class="${sc !== scWas ? 'lv-pop' : ''}">${sc}/4</b></td>
             <td class="mid ${r.green_candle === 'Y' ? 'up' : 'dn'}" title="Close vs previous close ${num(r.prev_close)}">${r.green_candle === 'Y' ? '▲' : '▼'}</td>
             <td><span class="${cls}" title="${esc(r.remark || '')}">${esc(text)}</span></td></tr>`;
@@ -159,15 +162,16 @@
     function phoneCard(r) {
         let badges = '';
         for (const f of (r.funds || [])) badges += `<span class="lv-fb ${esc(f)}">${esc(f)}</span>`;
+        if (r.futures) badges += '<span class="lv-fb FUT">FUT</span>';
         if (r.fno) badges += '<span class="lv-fb FNO">F&amp;O</span>';
         if (r.is_new) badges += '<span class="lv-fb NEW">new</span>';
         const [cls, text] = signal(r);
         const cks = CHECKS.map(([k, l]) => `<i class="${r[k] === 'Y' ? 'y' : ''}">${r[k] === 'Y' ? '✓' : r[k] === 'N' ? '—' : '·'} ${l}</i>`).join('');
-        return `<a class="pc ${(r.funds || []).length ? 'held' : ''}" href="${STOCK_BASE}/${encodeURIComponent(r.symbol)}">
+        return `<a class="pc ${(r.funds || []).length ? 'held' : r.futures ? 'fut' : ''}" href="${STOCK_BASE}/${encodeURIComponent(r.symbol)}">
             <div class="r"><span><span class="sym">${esc(r.symbol)}</span>${badges}</span><span class="sc">${score(r)}/4</span></div>
             <div class="r"><span class="px"><b>${num(r.ltp)}</b> <span class="${r.pct_vs_ath >= 0 ? 'up' : 'dn'}">${signed(r.pct_vs_ath)}</span> vs ${num(r.trigger_price)}</span>
                 <span class="cat"><span class="${r.green_candle === 'Y' ? 'up' : 'dn'}" title="Candle">${r.green_candle === 'Y' ? '▲' : '▼'}</span>${cls === 'sig-no' ? '' : ` <span class="${cls}">${esc(text)}</span>`}</span></div>
-            <div class="cks">${cks}</div></a>`;
+            <div class="cks">${cks}${r.rs_rank ? `<i>RS #${r.rs_rank}</i>` : ''}</div></a>`;
     }
 
     function renderTable(s) {
@@ -178,14 +182,14 @@
         // Company names only when every stock has one; otherwise symbols alone.
         const showNames = all.length > 0 && all.every(r => r.name);
         const head = `<tr><th>Stock</th><th class="num">Prev ATH</th><th class="num">Close</th><th class="num">vs ATH</th>
-            ${CHECKS.map(([, l, t]) => `<th class="mid" title="${esc(t)}">${l}</th>`).join('')}<th class="num">Score</th><th class="mid">Candle</th><th>Category</th></tr>`;
+            ${CHECKS.map(([, l, t]) => `<th class="mid" title="${esc(t)}">${l}</th>`).join('')}<th class="num" title="By RS against the Nifty 500 among today's hits: 1 is the strongest">RS rank</th><th class="num">Score</th><th class="mid">Candle</th><th>Category</th></tr>`;
         // One card per group, always all three (an empty one says so), columns lined up across them.
         const cols = '<colgroup>' + COL_WIDTHS.map(w => `<col style="width:${w}%">`).join('') + '</colgroup>';
         box.innerHTML = '<div class="lv-groups">' + groups(s).map(([title, rows, key], i) => `<table class="lt g-${key}">${cols}<thead>
-            <tr class="band"><th colspan="11"><span class="gd"></span>${esc(title)}<span class="gn">${rows.length}</span></th></tr>
+            <tr class="band"><th colspan="12"><span class="gd"></span>${esc(title)}<span class="gn">${rows.length}</span></th></tr>
             ${i === 0 ? head : ''}</thead><tbody>${rows.length ? withSubs(rows, key, r => rowHtml(r, showNames),
-                (c, n) => `<tr class="sub"><td colspan="11">${esc(c)}<span>${n}</span></td></tr>`)
-                : '<tr class="none"><td colspan="11">None right now</td></tr>'}</tbody></table>`).join('') + '</div>'
+                (c, n) => `<tr class="sub"><td colspan="12">${esc(c)}<span>${n}</span></td></tr>`)
+                : '<tr class="none"><td colspan="12">None right now</td></tr>'}</tbody></table>`).join('') + '</div>'
             + '<div class="lv-ph">' + groups(s).map(([title, rows, key]) => `<div class="pg g-${key}">
                 <div class="pg-h"><span class="gd"></span>${esc(title)}<span class="gn">${rows.length}</span></div>
                 ${rows.length ? withSubs(rows, key, phoneCard, (c, n) => `<div class="psub">${esc(c)}<span>${n}</span></div>`)
@@ -222,7 +226,8 @@
         const c = s.counts, v = x => run ? x : '–';
         const scanTip = s.scan_list ? `Profit Manager stocks on the ${s.scan_list.name} list (${s.scan_list.size} stocks)` : 'Profit Manager stocks';
         document.getElementById('nums').innerHTML = `<div title="${esc(scanTip)}"><b>${v(run && run.universe_size)}</b>scanned</div><div><b>${v(c.hits)}${s.since && s.since.added.length ? `<span class="dl" title="${esc(`${s.since.added.length} new since ${s.since.at.slice(11, 16)}: ${s.since.added.join(', ')}`)}">+${s.since.added.length}</span>` : ''}</b>at ATH</div>
-            <div class="ac"><b>${v(c.go)}</b>GO</div><div><b>${v(c.held)}</b>held</div>`
+            <div class="ac"><b>${v(c.go)}</b>GO</div><div title="Held in WM, GM or PM"><b>${v(c.held)}</b>held</div>`
+            + (c.futures === null || c.futures === undefined ? '' : `<div title="Held in futures"><b>${v(c.futures)}</b>futures</div>`)
             + (s.scan_list && s.scan_list.missing ? `<div class="miss" title="${esc(`On the ${s.scan_list.name} list but not in Profit Manager, so they have no previous ATH and can't be scanned. Add them to Profit Manager to scan them.`)}"><b>⚠ ${s.scan_list.missing}</b>not in Profit Manager</div>` : '');
         const inds = s.industries || [], TOP = 8;
         document.getElementById('inds').innerHTML = inds.slice(0, TOP).map(([n, k]) => `<span>${esc(n)}<b>${k}</b></span>`).join('')

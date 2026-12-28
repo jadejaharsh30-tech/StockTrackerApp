@@ -7,11 +7,11 @@ that is shown to be healthy scores 1; no data counts as flagged):
   profit      latest quarter's profit is its all-time high (profit_history).
               Stocks only.
   supertrend  ta.supertrend(4, 15) on daily bars is in an uptrend.
-  swing       close is at or above the latest ZigZag swing low the line has
-              since turned up from (TradingView/ZigZag/9, 5% deviation, pivot
-              legs 9): a low counts once a swing high has formed after it, so
-              the still-open low at the end of the line doesn't count yet, nor
-              do projected pivots.
+  swing       close is at or above the ZigZag swing low (TradingView/ZigZag/9,
+              5% deviation, pivot legs 9) right before the last all-time high
+              the stock closed above. Later lows don't matter. Trading above
+              that high without closing above it changes nothing; a close above
+              it moves the level (indicators.ath_swing_low).
 
 A holding is FLAGGED only when its total is FLAG_AT_MOST (1) or less, i.e.
 two or more checks fail (an ETF, scored out of 2: one or more). A single
@@ -29,11 +29,17 @@ override holds until a refresh computes a different value than the one it was
 set against; then it is dropped and flagged for a re-check.
 
 Runs follow the live scan's pattern (claimed in a write transaction, published
-in one transaction, the page shows the latest finished run), on a daily
-rhythm: due once a day from 08:00 IST, reading the previous session's settled
-close (every day, so Saturday's refresh picks up Friday). A refresh run by hand
-during the day still uses the previous session; today's bar only counts from
-16:00, once the close has settled.
+in one transaction, the page shows the latest finished run). There are two kinds:
+
+  settled  once a day from 08:00 IST, on the previous session's close (every
+           day, so Saturday's picks up Friday). Reads each stock's whole price
+           history, drops overrides whose computed value changed, and is what
+           the stock cards are built from.
+  live     weekdays 09:15-16:15, every 15 minutes like the scan: today's price
+           so far as the last bar. Continues from the all-time high the settled
+           run found (`ath` in each row), so two years of prices are enough,
+           and never drops an override: a check can flip back by the close.
+           With no bar for today (a holiday) it publishes nothing ('no_data').
 """
 import json
 import logging
@@ -50,15 +56,17 @@ from scanner_engine import BATCH_SIZE, _symbol_frame, calculate_rs_outperformanc
 
 from . import clock
 from .db import db_path, get_db
+from . import engine
 from .engine import eod_lock_held
-from .indicators import supertrend, turned_swing_low, zigzag
+from .indicators import ath_swing_low, supertrend, zigzag
 from .lists import FUNDS, get_fund_holdings
 
 logger = logging.getLogger(__name__)
 
 ST_FACTOR, ST_PERIOD = 4.0, 15          # Supertrend (ATR length 15, factor 4)
 ZZ_DEVIATION, ZZ_DEPTH = 5.0, 9         # ZigZag: 5% deviation, pivot legs 9
-HISTORY = '2y'                          # ~495 bars; results settle after ~150
+HISTORY = 'max'                         # the all-time high can be years back
+LIVE_HISTORY = '2y'                     # ~495 bars; Supertrend and ZigZag settle after ~150
 SPECIAL_SESSIONS_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'special_sessions.json')
 FLAG_AT_MOST = 1                        # flagged at a total of 1 or 0 (see the docstring)
 SPECIAL_WARN_DAYS = 90                  # a missing special candle is flagged while this recent
@@ -123,27 +131,59 @@ def _running(conn):
     return None
 
 
+def _settled_due(conn, now):
+    """True until the daily refresh for the latest 08:00 has run."""
+    row = conn.execute("SELECT started_at FROM radar_runs WHERE status = 'done' AND COALESCE(live, 0) = 0 "
+                       'ORDER BY id DESC LIMIT 1').fetchone()
+    started = clock.parse(row['started_at']) if row else None
+    return not started or started < last_refresh_point(now)
+
+
+def is_live_run(conn, now):
+    """Which kind a run starting now is: live in market hours, once the day's settled run is in."""
+    return clock.in_scan_window(now, end=clock.SCHEDULE_GRACE_END) and not _settled_due(conn, now)
+
+
+def _live_blocker(conn, trigger, now):
+    """In market hours: a run every 15 minutes, hourly on a holiday (the scan's own rhythm)."""
+    if trigger == 'view' and not clock.in_scan_window(now):
+        return 'the last update of the day has passed'
+    last, done = _latest(conn), _latest(conn, 'done')
+    if last and last['status'] == 'no_data':
+        started = clock.parse(last['started_at'])
+        if started and started.date() == now.date():
+            wait = (engine.NO_SESSION_RETRY_AFTER if started.time() >= engine.HOLIDAY_CHECK_AFTER
+                    else engine.VIEW_RETRY_AFTER)
+            if (now - started).total_seconds() < wait:
+                return 'no prices for today yet (a market holiday?)'
+    finished = clock.parse(done['finished_at']) if done and done['live'] else None
+    gap = engine.VIEW_REFRESH_AFTER if trigger == 'view' else engine.SCHEDULE_MIN_GAP
+    if finished and (now - finished).total_seconds() < gap:
+        return 'the latest readings are still fresh'
+    return None
+
+
 def _blocker(conn, trigger, now):
     """
     Why an automatic refresh should not start now, or None. 'view' and 'tick'
-    (Turtle Live's clock, jobs.tick) run once a day from 08:00; 'schedule' (a
-    direct /live/cron/radar call) runs unless a refresh finished in the last 30
-    minutes.
+    (Turtle Live's clock, jobs.tick) run once a day from 08:00 and every 15
+    minutes in market hours; 'schedule' (a direct /live/cron/radar call) runs
+    outside them unless a refresh finished in the last 30 minutes.
     """
     last = _latest(conn)
     if trigger in ('view', 'tick') and last and last['status'] == 'failed':
         started = clock.parse(last['started_at'])
         if started and (now - started).total_seconds() < VIEW_RETRY_AFTER:
             return 'the last attempt failed a few minutes ago'
+    if is_live_run(conn, now):
+        return _live_blocker(conn, trigger, now)
     done = _latest(conn, 'done')
     started = clock.parse(done['started_at']) if done else None
     if trigger == 'schedule':
         if started and (now - started).total_seconds() < SCHEDULE_MIN_GAP:
             return 'refreshed less than 30 minutes ago'
         return None
-    if started and started >= last_refresh_point(now):
-        return 'already up to date'
-    return None
+    return None if _settled_due(conn, now) else 'already up to date'
 
 
 def try_start(trigger, force=False, run_async=True):
@@ -173,8 +213,9 @@ def try_start(trigger, force=False, run_async=True):
                              (trigger, stamp, stamp, 'Skipped: an EOD scan or profit refresh was running'))
             conn.execute('COMMIT')
             return None, 'an EOD scan or profit refresh is running'
-        cur = conn.execute("INSERT INTO radar_runs (trigger, status, started_at, heartbeat, message) "
-                           "VALUES (?, 'running', ?, ?, 'Starting...')", (trigger, stamp, time.time()))
+        cur = conn.execute("INSERT INTO radar_runs (trigger, status, started_at, heartbeat, message, live) "
+                           "VALUES (?, 'running', ?, ?, 'Starting...', ?)",
+                           (trigger, stamp, time.time(), int(is_live_run(conn, now))))
         run_id = cur.lastrowid
         conn.execute('COMMIT')
     except Exception:
@@ -238,13 +279,44 @@ def holding_kinds(conn):
     return kinds
 
 
+def _no_data(run_id, session):
+    """A live run that found no bar for today: publish nothing, keep the last readings up."""
+    conn = get_db()
+    try:
+        conn.execute("UPDATE radar_runs SET status = 'no_data', finished_at = ?, session_date = ?, message = ? "
+                     'WHERE id = ?', (clock.fmt(clock.now_ist()), session, 'No prices for today yet.', run_id))
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def _prior_highs(conn):
+    """{symbol: its all-time-high state as of the last settled close}, carried by every run's rows."""
+    done = _latest(conn, 'done')
+    out = {}
+    if done:
+        for r in conn.execute('SELECT symbol, data FROM radar_results WHERE run_id = ?', (done['id'],)):
+            ath = json.loads(r['data']).get('ath')
+            if ath:
+                out[r['symbol']] = ath
+    return out
+
+
 def execute_run(run_id):
     """Refresh every fund holding's readings. Never raises; failures are recorded."""
+    with engine.price_turn(lambda message: _beat(run_id, message)):
+        _execute_run(run_id)
+
+
+def _execute_run(run_id):
     try:
         now = clock.now_ist()
+        today = now.date().isoformat()
         conn = get_db()
         try:
             kinds = holding_kinds(conn)
+            live = bool(conn.execute('SELECT live FROM radar_runs WHERE id = ?', (run_id,)).fetchone()['live'])
+            prior = _prior_highs(conn) if live else {}
         finally:
             conn.close()
         symbols = sorted(kinds)
@@ -253,13 +325,22 @@ def execute_run(run_id):
             return
 
         _beat(run_id, f'Downloading prices for {len(symbols)} holdings...')
-        frames = download_history(symbols, settled_cutoff(now))
+        if live:
+            known = [s for s in symbols if s in prior]
+            frames = {**download_history(known, now.date(), LIVE_HISTORY),
+                      **download_history([s for s in symbols if s not in prior], now.date())}
+        else:
+            frames = download_history(symbols, settled_cutoff(now))
         sessions = load_special_sessions()
         missing_special = {}
         for sym, frame in list(frames.items()):
             frames[sym], missing_special[sym] = add_special_sessions(sym, frame, sessions)
         if not frames:
             _fail(run_id, 'No prices came back from Yahoo Finance (network or Yahoo problem).')
+            return
+        newest = max(f.index[-1] for f in frames.values()).date().isoformat()
+        if live and newest != today:
+            _no_data(run_id, newest)
             return
 
         notes = []
@@ -275,14 +356,15 @@ def execute_run(run_id):
         _beat(run_id, 'Checking profit history...')
         profit = profit_info([s for s in symbols if kinds[s] == 'stock'])
 
-        rows = [compute_symbol(s, kinds[s], frames.get(s), nifty, profit.get(s),
-                               missing_special.get(s)) for s in symbols]
+        rows = [compute_symbol(s, kinds[s], frames.get(s), nifty, profit.get(s), missing_special.get(s),
+                               prior=prior.get(s), open_day=today if live else None) for s in symbols]
         missing = [r['symbol'] for r in rows if r.get('error')]
         if missing:
             notes.append(f"no prices for {', '.join(missing)}")
         sessions = [r['session'] for r in rows if r.get('session')]
-        _publish(run_id, rows, max(sessions) if sessions else None, notes)
-        _build_cards()
+        _publish(run_id, rows, max(sessions) if sessions else None, notes, live)
+        if not live:
+            _build_cards()
     except Exception as e:
         logger.exception('Radar refresh %s failed', run_id)
         _fail(run_id, f'Refresh failed: {e}')
@@ -297,13 +379,13 @@ def _build_cards():
         logger.exception('Radar: building stock cards failed')
 
 
-def download_history(symbols, cutoff):
+def download_history(symbols, cutoff, period=HISTORY):
     """{symbol: daily OHLCV frame} up to `cutoff`, unadjusted, oldest first."""
     out = {}
     for i in range(0, len(symbols), BATCH_SIZE):
         batch = symbols[i:i + BATCH_SIZE]
         try:
-            data = yf.download([f'{s}.NS' for s in batch], period=HISTORY, interval='1d',
+            data = yf.download([f'{s}.NS' for s in batch], period=period, interval='1d',
                                auto_adjust=False, progress=False)
         except Exception as e:
             logger.error('Radar download failed: %s', e)
@@ -392,8 +474,28 @@ def add_special_sessions(symbol, frame, sessions):
     return frame, missing
 
 
-def compute_symbol(symbol, kind, frame, nifty, profit, special_missing=None):
-    """One holding's readings from its daily bars. Pure: no I/O."""
+def _continue_from(prior, dates, close):
+    """
+    `prior` ready to continue on this frame, or None if it can't be. Yahoo
+    restates old prices after a split or bonus, so the stored levels are scaled
+    by what that day's close became.
+    """
+    if not prior or prior.get('session') not in dates:
+        return None
+    ratio = close[dates.index(prior['session'])] / prior['close']
+    if abs(ratio - 1) < 0.005:
+        return prior
+    return dict(prior, **{k: prior[k] * ratio for k in ('ref', 'low', 'touch') if prior.get(k)})
+
+
+def compute_symbol(symbol, kind, frame, nifty, profit, special_missing=None, prior=None, open_day=None):
+    """
+    One holding's readings from its daily bars. Pure: no I/O.
+
+    `prior` is the all-time-high state of the last settled run, for a frame too
+    short to hold the high itself. `open_day` is today in a live run: its bar
+    counts for the readings but not for the state carried on in row['ath'].
+    """
     row = {'symbol': symbol, 'kind': kind}
     if special_missing:
         row['special_missing'] = special_missing
@@ -417,16 +519,18 @@ def compute_symbol(symbol, kind, frame, nifty, profit, special_missing=None):
                         if direction[i] != direction[i - 1]), None)
         row['st_since'] = dates[flipped] if flipped is not None else None
     pivots = zigzag(high, low, ZZ_DEVIATION, ZZ_DEPTH)
-    swing, turn = turned_swing_low(pivots)
-    if swing:
-        row['swing_low'] = round(swing['price'], 2)
-        row['swing_low_date'] = dates[swing['index']]
-        row['swing_turn_high'] = round(turn['price'], 2)
-        row['swing_turn_date'] = dates[turn['index']]
-    if pivots and not pivots[-1]['is_high']:
-        # The open low at the end of the line: shown for information, not rated.
-        row['swing_low_open'] = round(pivots[-1]['price'], 2)
-        row['swing_low_open_date'] = dates[pivots[-1]['index']]
+    settled = len(close) - 1 if dates[-1] == open_day else len(close)
+    if settled:
+        state = ath_swing_low(dates, high, low, close, pivots, upto=settled,
+                              prior=_continue_from(prior, dates, close))
+        row['ath'] = dict(state, session=dates[settled - 1], close=close[settled - 1])
+        if settled < len(close):
+            state = ath_swing_low(dates, high, low, close, pivots, prior=row['ath'])
+        if state['low'] is not None:
+            row['swing_low'], row['swing_low_date'] = round(state['low'], 2), state['low_date']
+        row['ath_ref'], row['ath_ref_date'] = round(state['ref'], 2), state['ref_date']
+        if state['touch'] is not None:
+            row['ath_touch'], row['ath_touch_date'] = round(state['touch'], 2), state['touch_date']
 
     row.update(rs=None, rs_ath=None, rs_window=None, rs_anchor_date=None)
     if nifty is not None:
@@ -442,8 +546,8 @@ def _computed(row, field):
     return row.get('st_dir') if field == 'supertrend' else row.get('swing_low')
 
 
-def _publish(run_id, rows, session, notes):
-    """Rows, override reverts and 'done' in one transaction; then prune."""
+def _publish(run_id, rows, session, notes, live=False):
+    """Rows, override reverts (settled runs only) and 'done' in one transaction; then prune."""
     stamp = clock.fmt(clock.now_ist())
     conn = get_db()
     try:
@@ -451,7 +555,8 @@ def _publish(run_id, rows, session, notes):
         conn.executemany('INSERT INTO radar_results (run_id, symbol, data) VALUES (?, ?, ?)',
                          [(run_id, r['symbol'], json.dumps(r, default=str)) for r in rows])
         by_symbol = {r['symbol']: r for r in rows}
-        for o in conn.execute("SELECT * FROM radar_overrides WHERE status = 'active'").fetchall():
+        active = [] if live else conn.execute("SELECT * FROM radar_overrides WHERE status = 'active'").fetchall()
+        for o in active:
             row = by_symbol.get(o['symbol'])
             new = _computed(row, o['field']) if row and not row.get('error') else None
             if new is None:
@@ -562,8 +667,8 @@ def _run_view(row):
     if not row:
         return None
     finished = clock.parse(row['finished_at'])
-    return {'id': row['id'], 'trigger': row['trigger'], 'started_at': row['started_at'],
-            'finished_at': row['finished_at'],
+    return {'id': row['id'], 'trigger': row['trigger'], 'live': bool(row['live']),
+            'started_at': row['started_at'], 'finished_at': row['finished_at'],
             'finished_epoch': finished.timestamp() if finished else None,
             'session_date': row['session_date'], 'symbols': row['symbols'], 'message': row['message']}
 
@@ -618,7 +723,8 @@ def state(public=False):
             'running': ({'id': running['id'], 'started_at': running['started_at'],
                          'message': running['message']} if running else None),
             'problem': problem,
-            'next_refresh': clock.fmt(next_refresh_point(now)),
+            'market_phase': clock.market_phase(now),
+            'next_refresh': clock.fmt(min(next_refresh_point(now), clock.next_scheduled_run(now))),
             'funds': funds,
             'reverted': sum(1 for o in overrides.values() if o['status'] == 'reverted'),
         }
