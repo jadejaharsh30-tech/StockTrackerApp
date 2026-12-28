@@ -7,20 +7,20 @@
 
     <!-- HEADER -->
     <div
-        style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; border-bottom: 1px solid #E0E0E0; padding-bottom: 16px;">
+        style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; border-bottom: 1px solid var(--an-line); padding-bottom: 16px;">
         <div>
             <div style="display:flex; align-items:center; gap:10px;">
-                <h2 style="margin: 0; font-size: 20px; font-weight: 700; color: #333;">Sector Deep Analytics</h2>
+                <h2 style="margin: 0; font-size: 20px; font-weight: 700; color: var(--an-text);">Sector Deep Analytics</h2>
                 <span
-                    style="font-size: 11px; background: #e3f2fd; color: #1976d2; padding: 2px 6px; border-radius: 4px; font-weight: 600;">BETA</span>
+                    style="font-size: 11px; background: var(--an-beta-bg); color: var(--an-beta); padding: 2px 6px; border-radius: 4px; font-weight: 600;">BETA</span>
             </div>
-            <p style="margin: 4px 0 0; color: #666; font-size: 13px;">Aggregate Fundamental & Risk Metrics across
+            <p style="margin: 4px 0 0; color: var(--an-muted); font-size: 13px;">Aggregate Fundamental & Risk Metrics across
                 Universe</p>
         </div>
 
         <div class="controls" style="display: flex; gap: 12px; align-items: center;">
             <div class="toggle-group"
-                style="background: #f5f5f5; padding: 4px; border-radius: 6px; border: 1px solid #ddd;">
+                style="background: var(--an-chip); padding: 4px; border-radius: 6px; border: 1px solid var(--an-chip-line);">
                 <a href="?mode=market_cap" class="toggle-btn {{ 'active' if mode == 'market_cap' else '' }}">Market Cap
                     Weighted</a>
                 <a href="?mode=equal" class="toggle-btn {{ 'active' if mode == 'equal' else '' }}">Equal Weight</a>
@@ -46,7 +46,7 @@
                             <th style="text-align: center;">Quality</th>
                             <th style="text-align: center;">Value</th>
                             <th style="text-align: center;">Tech</th>
-                            <th style="text-align: center; border-left: 1px solid #eee;">Risk (DD)</th>
+                            <th style="text-align: center; border-left: 1px solid var(--an-line-soft);">Risk (DD)</th>
                             <th style="text-align: center;">Avg D/E</th>
                         </tr>
                     </thead>
@@ -55,9 +55,9 @@
                         <tr>
                             <td>
                                 <div style="font-weight: 600; font-size: 13px;">{{ sector.sector }}</div>
-                                <div style="font-size: 10px; color: #888;">{{ sector.count }} Stocks</div>
+                                <div style="font-size: 10px; color: var(--an-faint);">{{ sector.count }} Stocks</div>
                             </td>
-                            <td style="text-align: center; color: #666; font-size: 12px;">₹{{ (sector.avg_mcap /
+                            <td style="text-align: center; color: var(--an-muted); font-size: 12px;">₹{{ (sector.avg_mcap /
                                 10000000) | int }}Cr</td>
 
                             <!-- Overall Score -->
@@ -91,14 +91,14 @@
                             </td>
 
                             <!-- Risk Metrics -->
-                            <td style="text-align: center; border-left: 1px solid #eee;">
+                            <td style="text-align: center; border-left: 1px solid var(--an-line-soft);">
                                 <span
-                                    style="font-size: 12px; font-weight: 600; color: {{ '#C62828' if sector.risk.drawdown > 15 else '#555' }};">
+                                    style="font-size: 12px; font-weight: 600; color: {{ 'var(--an-red)' if sector.risk.drawdown > 15 else 'var(--an-soft)' }};">
                                     -{{ sector.risk.drawdown }}%
                                 </span>
                             </td>
                             <td style="text-align: center;">
-                                <span style="font-size: 12px; color: #555;">
+                                <span style="font-size: 12px; color: var(--an-soft);">
                                     {{ sector.risk.debt_to_equity }}
                                 </span>
                             </td>
@@ -115,27 +115,27 @@
             <div class="card" style="margin-bottom: 20px;">
                 <h4 class="card-title">Market Breadth</h4>
                 <div style="display: flex; justify-content: space-between; margin-bottom: 8px; font-size: 13px;">
-                    <span style="color: #2E7D32; font-weight: bold;">Advances</span>
-                    <span style="color: #2E7D32;">{{ breadth.advances }}</span>
+                    <span style="color: var(--an-green); font-weight: bold;">Advances</span>
+                    <span style="color: var(--an-green);">{{ breadth.advances }}</span>
                 </div>
                 <div style="display: flex; justify-content: space-between; margin-bottom: 16px; font-size: 13px;">
-                    <span style="color: #C62828; font-weight: bold;">Declines</span>
-                    <span style="color: #C62828;">{{ breadth.declines }}</span>
+                    <span style="color: var(--an-red); font-weight: bold;">Declines</span>
+                    <span style="color: var(--an-red);">{{ breadth.declines }}</span>
                 </div>
                 <div class="breadth-bar"
-                    style="height: 6px; background: #FFCDD2; border-radius: 3px; overflow: hidden;">
+                    style="height: 6px; background: var(--an-bar-red); border-radius: 3px; overflow: hidden;">
                     <div
-                        style="height: 100%; background: #C8E6C9; width: {{ (breadth.advances / (breadth.advances + breadth.declines + 1)) * 100 }}%;">
+                        style="height: 100%; background: var(--an-bar-green); width: {{ (breadth.advances / (breadth.advances + breadth.declines + 1)) * 100 }}%;">
                     </div>
                 </div>
-                <div style="text-align: center; margin-top: 10px; font-size: 11px; color: #888;">Nifty 500 Universe
+                <div style="text-align: center; margin-top: 10px; font-size: 11px; color: var(--an-faint);">Nifty 500 Universe
                 </div>
             </div>
 
             <!-- Risk Matrix Card -->
             <div class="card">
                 <h4 class="card-title">Low Risk Sectors</h4>
-                <div style="font-size: 11px; color: #666; margin-bottom: 12px;">Ranked by lowest Avg Drawdown</div>
+                <div style="font-size: 11px; color: var(--an-muted); margin-bottom: 12px;">Ranked by lowest Avg Drawdown</div>
 
                 <table class="risk-table">
                     <thead>
@@ -149,7 +149,7 @@
                         {% for sector in sectors|sort(attribute='risk.drawdown') %}
                         {% if loop.index <= 5 %} <tr>
                             <td>{{ sector.sector }}</td>
-                            <td style="text-align: right; color: #C62828;">-{{ sector.risk.drawdown }}%</td>
+                            <td style="text-align: right; color: var(--an-red);">-{{ sector.risk.drawdown }}%</td>
                             </tr>
                             {% endif %}
                             {% endfor %}
@@ -161,6 +161,25 @@
 </div>
 
 <style>
+    /* Page colours as variables: the light values are the page's original
+       colours; dark mode swaps them so text stays readable. */
+    :root {
+        --an-text: #333; --an-strong: #111; --an-muted: #666; --an-soft: #555; --an-faint: #888;
+        --an-red: #C62828; --an-green: #2E7D32; --an-amber: #EF6C00; --an-card: white;
+        --an-line: #E0E0E0; --an-line-soft: #EEE; --an-line-faint: #F0F0F0; --an-head: #F9FAFB;
+        --an-chip: #f5f5f5; --an-chip-line: #ddd; --an-btn: #212121;
+        --an-beta-bg: #e3f2fd; --an-beta: #1976d2; --an-bar-red: #FFCDD2; --an-bar-green: #C8E6C9;
+    }
+    [data-theme="dark"] {
+        --an-text: hsl(215, 25%, 90%); --an-strong: hsl(215, 25%, 96%); --an-muted: hsl(215, 15%, 70%);
+        --an-soft: hsl(215, 15%, 74%); --an-faint: hsl(215, 12%, 62%);
+        --an-red: #f87171; --an-green: #4ade80; --an-amber: #fbbf24; --an-card: var(--white-color);
+        --an-line: hsl(217, 20%, 27%); --an-line-soft: hsl(217, 20%, 24%); --an-line-faint: hsl(217, 20%, 21%);
+        --an-head: hsl(220, 22%, 17%); --an-chip: hsl(220, 22%, 17%); --an-chip-line: hsl(217, 20%, 30%);
+        --an-btn: hsl(220, 20%, 30%);
+        --an-beta-bg: hsl(210, 50%, 22%); --an-beta: #93c5fd; --an-bar-red: #7f1d1d; --an-bar-green: #166534;
+    }
+
     /* Styling for Heatmap */
     .heatmap-cell {
         display: inline-block;
@@ -183,22 +202,22 @@
         padding: 6px 12px;
         font-size: 12px;
         text-decoration: none;
-        color: #555;
+        color: var(--an-soft);
         border-radius: 4px;
         transition: all 0.2s;
         font-weight: 500;
     }
 
     .toggle-btn.active {
-        background: white;
-        color: #111;
+        background: var(--an-card);
+        color: var(--an-strong);
         box-shadow: 0 1px 2px rgba(0, 0, 0, 0.1);
         font-weight: 700;
-        border: 1px solid #ccc;
+        border: 1px solid var(--an-chip-line);
     }
 
     .action-btn {
-        background: #212121;
+        background: var(--an-btn);
         color: white;
         border: none;
         padding: 6px 16px;
@@ -212,28 +231,28 @@
     .sector-table {
         width: 100%;
         border-collapse: collapse;
-        background: white;
+        background: var(--an-card);
         box-shadow: 0 1px 3px rgba(0, 0, 0, 0.05);
         border-radius: 4px;
         overflow: hidden;
-        border: 1px solid #E0E0E0;
+        border: 1px solid var(--an-line);
     }
 
     .sector-table th {
-        background: #F9FAFB;
+        background: var(--an-head);
         padding: 10px 12px;
-        border-bottom: 2px solid #EEE;
+        border-bottom: 2px solid var(--an-line-soft);
         text-align: left;
         font-size: 11px;
         font-weight: 700;
-        color: #555;
+        color: var(--an-soft);
         text-transform: uppercase;
         letter-spacing: 0.5px;
     }
 
     .sector-table td {
         padding: 10px 12px;
-        border-bottom: 1px solid #F0F0F0;
+        border-bottom: 1px solid var(--an-line-faint);
         font-size: 13px;
         vertical-align: middle;
     }
@@ -243,22 +262,22 @@
     }
 
     .sector-table tr:hover {
-        background-color: #F8F9FA;
+        background-color: var(--row-hover-bg);
     }
 
     .card {
-        background: white;
+        background: var(--an-card);
         padding: 16px;
         border-radius: 6px;
         box-shadow: 0 1px 3px rgba(0, 0, 0, 0.05);
-        border: 1px solid #E0E0E0;
+        border: 1px solid var(--an-line);
     }
 
     .card-title {
         margin: 0 0 12px 0;
         font-size: 14px;
         font-weight: 700;
-        color: #333;
+        color: var(--an-text);
     }
 
     .risk-table {
@@ -269,13 +288,12 @@
     .risk-table th {
         text-align: left;
         padding-bottom: 8px;
-        color: #888;
         font-weight: 600;
     }
 
     .risk-table td {
         padding: 6px 0;
-        border-bottom: 1px solid #f9f9f9;
+        border-bottom: 1px solid var(--an-line-faint);
     }
 </style>
 {% endblock %}

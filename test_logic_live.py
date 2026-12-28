@@ -7,7 +7,7 @@ import time
 # ================= CONFIGURATION =================
 DB_NAME = "market_data_yfinance.db"
 TEST_TICKERS = ["JAMNAAUTO.NS", "JINDALSTEL.NS", "LT.NS", "MFSL.NS", "SBIN.NS", "SHRIRAMFIN.NS", "TORNTPHARM.NS"]
-LOOKBACK = 211      # keep in step with scanner_engine.LOOKBACK
+from scanner_engine import LOOKBACK, rs_slice   # the scanner's own window, not a copy
 # =================================================
 
 def fetch_nifty_live():
@@ -99,15 +99,16 @@ def test_ticker(ticker, nifty_series):
     
     print(f"\n--- RS MATH BREAKDOWN ---")
     
-    if len(aligned) < LOOKBACK:
+    if len(aligned) < 20:
         print(f"❌ Error: Not enough overlapping data ({len(aligned)} rows).")
         return
 
     # A. Raw Ratio
     aligned['RS_Raw'] = aligned['Stock'] / aligned['Index']
     
-    # B. The Window (Last 212 rows)
-    window = aligned.iloc[-LOOKBACK:]
+    # B. The Window: from the indicator's anchor (212 chart bars back, Muhurat counted)
+    window, bars = rs_slice(aligned, full_closes.index)
+    print(f"Window: {bars} chart bars (full = {LOOKBACK}), {len(window)} shared rows")
     
     # C. The Anchor
     anchor_date = window.index[0]

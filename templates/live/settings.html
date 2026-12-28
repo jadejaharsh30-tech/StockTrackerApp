@@ -1,0 +1,159 @@
+{% extends "base.html" %}
+{% block title %}Settings · Turtle Live{% endblock %}
+{% block content %}
+{% include 'live/_theme.html' %}
+<div class="live-page">
+<style>
+    .panel { margin-bottom: 8px; }
+    .panel h3 { font: 700 1.15rem/1.2 Newsreader, Georgia, serif; margin: 20px 0 6px; }
+    .row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin-top: 6px; }
+    .row input { flex: 1; min-width: 220px; padding: 6px 8px; border-radius: 6px; border: 1px solid var(--border-color);
+                 background: var(--bg-color); color: var(--text-color); font-family: monospace; font-size: 0.82rem; }
+    table.jobs { width: 100%; border-collapse: collapse; font-size: 0.86rem; }
+    table.jobs th { text-align: left; color: var(--text-muted); font-weight: 600; font-size: 0.76rem; padding: 6px 8px; border-bottom: 1px solid var(--text-color); background: none; }
+    table.jobs td { padding: 8px; border-bottom: 1px solid var(--border-color); vertical-align: top; }
+    table.jobs tr:last-child td { border-bottom: none; }
+    .ok { color: #15803d; font-weight: 700; } .bad { color: #b91c1c; font-weight: 700; } .held { color: #a16207; font-weight: 700; }
+    [data-theme="dark"] .ok { color: #4ade80; } [data-theme="dark"] .bad { color: #f87171; } [data-theme="dark"] .held { color: #facc15; }
+    table.log { width: 100%; border-collapse: collapse; font-size: 0.8rem; }
+    table.log td { padding: 3px 6px; border-bottom: 1px solid var(--border-color); }
+    .msg { font-size: 0.82rem; margin-left: 4px; }
+    .live-page .edit-btn { white-space: nowrap; }
+    details.panel { border-top: 1px solid var(--border-color); padding-top: 8px; margin-top: 18px; }
+</style>
+{% set sch = info.schedule %}
+<header class="lv-band">
+    {% include 'live/_tabs.html' %}
+    <div class="lv-dateline">Last schedule call <b>{{ sch.tick[:16] if sch.tick else 'none yet' }}</b></div>
+    <h2 class="lv-head">Settings</h2>
+</header>
+
+{% if not sch.tick %}
+<div class="lv-note">Schedule not set up yet: jobs run only while a page is open.</div>
+{% endif %}
+
+<div class="panel">
+    <h3>Automatic jobs</h3>
+    <table class="jobs">
+        <tr><th>Job</th><th>When (IST)</th><th>Last</th><th></th></tr>
+        <tr><td><b>Live scan</b></td><td>Weekdays 09:15–16:15, every 15 min</td>
+            <td>{% if scan.run %}{{ scan.run.finished_at[:16] }} · {{ scan.run.hits }} at ATH
+                {% if scan.run.awaiting_baseline %}<div class="muted" title="The morning job creates them">{{ scan.run.awaiting_baseline }} without a baseline yet</div>{% endif %}
+                {% else %}<span class="muted">Not run yet</span>{% endif %}
+                {% if scan.problem %}<div class="bad" title="{{ scan.problem.message }}">{{ scan.problem.status }} at {{ scan.problem.at[11:16] }}</div>{% endif %}</td>
+            <td><button class="edit-btn" data-job="scan">Run now</button></td></tr>
+        <tr><td><b>Exit Radar</b></td><td>Daily 08:00</td>
+            <td>{% if rad.run %}{{ rad.run.finished_at[:16] }}{% else %}<span class="muted">Not run yet</span>{% endif %}
+                {% if rad.problem %}<div class="bad" title="{{ rad.problem.message }}">{{ rad.problem.status }} at {{ rad.problem.at[11:16] }}</div>{% endif %}</td>
+            <td><button class="edit-btn" data-job="radar">Run now</button></td></tr>
+        {% set m = info.jobs.morning %}
+        <tr><td><b>Baselines</b></td><td>Weekdays 08:30</td>
+            <td>{% if m %}{{ m.ran_at[:16] }} · {{ m.seeded }} created, {{ (m.raised or [])|length }} raised
+                {% if m.raised %}<div class="muted">{% for r in m.raised %}{{ r.symbol }} {{ r['from'] }} → {{ r.to }}{{ ', ' if not loop.last }}{% endfor %}</div>{% endif %}
+                {% if m.note %}<div class="muted">{{ m.note }}</div>{% endif %}
+                {% else %}<span class="muted">Not run yet</span>{% endif %}</td>
+            <td><button class="edit-btn" data-job="morning">Run now</button></td></tr>
+        {% set p = info.jobs.profit %}
+        <tr><td><b>Profit data</b></td><td>Daily 07:30</td>
+            <td>{% if p %}{{ (p.finished_at or p.at or '')[:16] }} ·
+                {% if p.status == 'done' %}<span class="ok">done</span> · {{ p.change_count or 0 }} flag(s) changed
+                {% elif p.status == 'held' %}<span class="held">flags held for review</span>
+                {% elif p.status == 'running' %}running…
+                {% else %}<span class="bad">failed</span>{% endif %}
+                {% if p.changes %}<div class="muted">{% for c in p.changes %}{{ c.symbol }} {{ c['from'] or '–' }} → {{ c.to }}{{ ', ' if not loop.last }}{% endfor %}</div>{% endif %}
+                {% if p.note %}<div class="muted">{{ p.note }}</div>{% endif %}
+                {% else %}<span class="muted">Not run yet</span>{% endif %}</td>
+            <td><button class="edit-btn" data-job="profit">Run now</button></td></tr>
+        {% set cs = info.cards %}
+        <tr><td><b>Stock pages</b></td><td>After each scan / radar</td>
+            <td>{{ cs.cards }} · {{ '%.1f'|format(cs.bytes / 1048576) }} MB</td>
+            <td><button class="edit-btn" data-job="cards">Build now</button></td></tr>
+        {% set fs = info.funds %}{% set fa = fs.auto %}
+        <tr><td><b>Fund Review</b></td><td>Weekdays 16:00 · Weekly Fri · Monthly month-end</td>
+            <td>{% if not fs.links.values()|select|list %}<span class="muted">No sheet links yet</span>
+                {% elif fa.sync %}{{ fa.sync.at[:16] }} · {% if fa.sync.ok %}<span class="ok">synced</span>{% else %}<span class="bad" title="{{ fa.sync.errors.values()|join(' · ') }}">sync failed</span>{% endif %}
+                {% else %}<span class="muted">Not run yet</span>{% endif %}
+                {% if fa.log %}<div class="muted">{% for l in fa.log[:2] %}{{ l.kind }} {{ l.as_of }}: {{ l.outcome }}{{ ' · ' if not loop.last }}{% endfor %}</div>{% endif %}</td>
+            <td><button class="edit-btn" data-job="funds">Sync now</button></td></tr>
+    </table>
+    <div class="muted" style="font-size: 0.82rem; margin-top: 8px;" id="jobMsg"></div>
+</div>
+
+<div class="panel">
+    <h3>Read-only link</h3>
+    <div class="row"><input type="text" id="shareUrl" readonly>
+        <button class="edit-btn" onclick="copyField('shareUrl')">Copy</button>
+        <button class="edit-btn" data-hold="share-token" data-tip="Press and hold. The current link stops working.">New link</button></div>
+</div>
+
+<div class="panel">
+    <h3>Schedule</h3>
+    <div class="row"><input type="text" id="tickUrl" readonly><button class="edit-btn" onclick="copyField('tickUrl')">Copy</button></div>
+    <div class="row"><input type="password" id="cronKey" readonly value="{{ cron_key }}">
+        <button class="edit-btn" onclick="toggleKey()">Show</button>
+        <button class="edit-btn" onclick="copyField('cronKey')">Copy</button>
+        <button class="edit-btn" data-hold="cron-key" data-tip="Press and hold. The schedule stops until its secret is updated.">New key</button></div>
+</div>
+
+<div class="panel">
+    <h3>Lists</h3>
+    <div style="font-size: 0.88rem;">Scan list: {% if scan.owner %}<b>{{ scan.owner.username }}</b> ({{ scan.owner.size }} stocks)
+        {% if scan.owner.user_id != current_user.id %}<button class="edit-btn" data-hold="owner">Use mine instead</button>{% endif %}{% else %}not set{% endif %}</div>
+    <div style="font-size: 0.88rem; margin-top: 4px;">Fund holdings: {{ info.lists.funds.uploaded_at[:10] if info.lists.funds else 'not uploaded' }} ·
+        F&amp;O list: {{ info.lists.fno.uploaded_at[:10] if info.lists.fno else 'not uploaded' }}{% if info.lists.fno_due %} <span class="held">(due)</span>{% endif %} ·
+        Total Market list: {{ info.lists.tm.uploaded_at[:10] if info.lists.tm else 'not uploaded' }} ·
+        <a href="{{ lists_url }}">Upload lists</a></div>
+</div>
+
+<details class="panel">
+    <summary style="cursor: pointer; font-weight: 700;">Recent runs</summary>
+    <div style="font-weight: 600; margin: 8px 0 4px;">Live scan</div>
+    <table class="log">{% for r in scan.runs_log %}<tr><td>{{ r.started_at[5:16] }}</td><td>{{ r.trigger }}</td><td>{{ r.status }}</td><td>{{ r.hits if r.hits is not none else '' }}</td><td class="muted">{{ r.message or '' }}</td></tr>{% else %}<tr><td class="muted">None yet.</td></tr>{% endfor %}</table>
+    <div style="font-weight: 600; margin: 10px 0 4px;">Exit Radar</div>
+    <table class="log">{% for r in rad.runs_log %}<tr><td>{{ r.started_at[5:16] }}</td><td>{{ r.trigger }}</td><td>{{ r.status }}</td><td class="muted">{{ r.message or '' }}</td></tr>{% else %}<tr><td class="muted">None yet.</td></tr>{% endfor %}</table>
+</details>
+</div>
+
+<script>
+    document.getElementById('shareUrl').value = new URL({{ share_path | tojson }}, location.origin).href;
+    document.getElementById('tickUrl').value = new URL({{ tick_path | tojson }}, location.origin).href;
+    function copyField(id) {
+        const el = document.getElementById(id);
+        if (navigator.clipboard && window.isSecureContext) { navigator.clipboard.writeText(el.value); return; }
+        const t = el.type; el.type = 'text'; el.select(); document.execCommand('copy'); el.type = t;
+    }
+    function toggleKey() { const k = document.getElementById('cronKey'); k.type = k.type === 'password' ? 'text' : 'password'; }
+    const JOBS_URL = {{ url_for('live.api_jobs') | tojson }};
+    const sleep = ms => new Promise(r => setTimeout(r, ms));
+    // Button to progress: the pressed button shows its job's progress until the job ends, then the page reloads.
+    async function runJob(job, btn) {
+        const prog = LV.progress(btn);
+        let d;
+        try {
+            d = await (await fetch(`{{ url_for('live.api_job', job='JOB') }}`.replace('JOB', job), { method: 'POST' })).json();
+        } catch (e) { d = { success: false, error: 'Could not reach the app.' }; }
+        if (!d.success) { prog.done('Not started', false); document.getElementById('jobMsg').textContent = d.error || ''; return; }
+        prog.update('Running…');
+        const until = Date.now() + 10 * 60 * 1000;
+        while (Date.now() < until) {
+            await sleep(1500);
+            let s;
+            try { s = (await (await fetch(JOBS_URL)).json())[job]; } catch (e) { continue; }
+            if (!s || !s.running) { prog.done('Done'); setTimeout(() => location.reload(), 900); return; }
+            if (s.message) prog.update(s.message.length > 40 ? s.message.slice(0, 39) + '…' : s.message);
+        }
+        prog.done('Still running; reload later', false);
+    }
+    document.querySelectorAll('[data-job]').forEach(b => b.addEventListener('click', () => runJob(b.dataset.job, b)));
+    // Press and hold to confirm, for the three that can't be undone with a click.
+    document.querySelectorAll('[data-hold]').forEach(b => { LV.hold(b, b.textContent, () => regenerate(b.dataset.hold));
+                                                            if (b.dataset.tip) b.title = b.dataset.tip; });
+    async function regenerate(action) {
+        const d = await (await fetch(`{{ url_for('live.api_settings', action='ACTION') }}`.replace('ACTION', action), { method: 'POST' })).json();
+        if (!d.success) { alert(d.error || 'Failed.'); return; }
+        if (action === 'share-token') document.getElementById('shareUrl').value = new URL(d.path, location.origin).href;
+        else if (action === 'cron-key') { const k = document.getElementById('cronKey'); k.value = d.key; k.type = 'text'; }
+        else location.reload();
+    }
+</script>
+{% endblock %}

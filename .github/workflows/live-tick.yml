@@ -1,0 +1,38 @@
+# Turtle Live's clock. Every 15 minutes from 07:30 to 16:30 IST this calls the
+# app's /live/cron/tick, which starts whatever is due: profit flags (07:30),
+# Exit Radar (08:00), baselines (08:30), the live scan (weekdays 09:15-16:15),
+# stock pages after each run, Fund Review (weekdays 16:00). Extra or missed
+# calls are harmless: each job keeps its own "is it due" rule, and an open page
+# also keeps things moving.
+#
+# Needs one repository secret, LIVE_KEY: the scheduler key from the live site's
+# Live -> Settings -> Schedule. GitHub runs schedules from the default branch
+# (main) only, sometimes a few minutes late, and pauses them in a public repo
+# after 60 days with no commits (re-enable on the Actions tab).
+name: Live tick
+
+on:
+  schedule:
+    - cron: '*/15 2-10 * * *'   # 02:00-10:45 UTC = 07:30-16:15 IST
+    - cron: '0 11 * * *'        # 11:00 UTC = 16:30 IST, the scan's last grace call
+  workflow_dispatch:            # "Run workflow" on the Actions tab, to test
+
+jobs:
+  tick:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Call the app's clock
+        shell: bash               # bash -eo pipefail: a refused or failed call fails the run (GitHub emails you)
+        env:
+          LIVE_KEY: ${{ secrets.LIVE_KEY }}
+          TICK_URL: https://harshjadeja.pythonanywhere.com/live/cron/tick
+        run: |
+          if [ -z "$LIVE_KEY" ]; then
+            echo "The LIVE_KEY secret is missing: add it under Settings -> Secrets and variables -> Actions."
+            exit 1
+          fi
+          curl --silent --show-error --fail-with-body --max-time 90 \
+               --retry 2 --retry-delay 20 --retry-all-errors \
+               -X POST -H "X-Live-Key: $LIVE_KEY" "$TICK_URL"
+          echo

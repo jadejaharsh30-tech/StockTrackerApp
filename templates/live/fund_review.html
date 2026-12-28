@@ -1,0 +1,1946 @@
+<!DOCTYPE html>
+{#
+  Fund Review (turtle_live/fund_review.py). The user's own dashboard
+  (index.html, kept on GitHub Pages until now), brought in unchanged in look:
+  the CSS, the three fund slides and the Trends slide are the original's, and
+  so is every calculation in the script. What changed is where data lives:
+  the slides load from and save to the server instead of localStorage and an
+  exported HTML file, the sheets are read by the server, and the ledger keeps
+  dated, backdatable Weekly/Monthly snapshots that the app also saves on its
+  own. Standalone on purpose (no base.html), so the look stays exactly theirs.
+  `public` is the team's read-only link: no editing, sync, settings or saving.
+  `standalone` is the file Export HTML downloads: read-only like `public`, with
+  the slides as they were on screen and every snapshot baked in, so it opens
+  offline from the file alone, as the old page's exported HTML did.
+#}
+{%- macro fund_slide(code, active) %}
+    <div id="{{ code }}-slide" class="slide-wrapper{{ ' active' if active }}">
+        <div class="slide-container {{ code }}-theme">
+            <div class="header">
+                <h1 class="editable-text">{{ code|upper }} – Performance Breakdown</h1>
+                <div class="fund-header-info">
+                    <div class="mtd-block">
+                        <div class="mtd-stat"><span class="mtd-lbl">Fund MTD</span><span class="mtd-val editable-text" data-mtd="fund" oninput="colorizeMtd()">0.00%</span></div>
+                        <div class="mtd-stat"><span class="mtd-lbl">Benchmark MTD</span><span class="mtd-val editable-text" data-mtd="bench" oninput="colorizeMtd()">0.00%</span></div>
+                        <div class="mtd-stat"><span class="mtd-lbl">Alpha</span><span class="mtd-val mtd-alpha" data-mtd="alpha">0.00%</span></div>
+                    </div>
+                    <input type="hidden" class="fund-benchmark-input" value="0">
+                    <div class="date editable-text">Monthly Review</div>
+                </div>
+            </div>
+
+            <!-- Page 1: Main Grid Content -->
+            <div class="content">
+
+                <div style="grid-column: 4; grid-row: 1 / span 3; border-left: 1px solid var(--neutral-200); z-index: 0;"></div>
+
+                <!-- Column 1: Super-Performers (crowns only) -->
+                <div class="column super-performers grid-col-1 grid-row-span-2">
+                    <div class="column-header">
+                        <div class="column-header-left">
+                            <h2 style="color: var(--{{ code }}-primary);">Super-Perf.</h2>
+                            <span class="count-badge super-count">(0)</span>
+                        </div>
+                        <div class="column-labels">
+                            <div class="col-lbl-alloc" onclick="sortByAlloc(this)">Alloc</div>
+                            <div class="col-lbl-ret">Return %</div>
+                            <div class="col-lbl-imp">Alpha</div>
+                            <div class="col-lbl-rs" title="EM Rank">EM<br>Rank</div>
+                        </div>
+                    </div>
+                    <div class="sub-section">
+                        <ul class="stock-list list-crown-add"></ul>
+                        <button class="add-btn" onclick="addStock(this, 'crown')">+ Add Crown</button>
+                    </div>
+                </div>
+
+                <!-- Column 2: Performers (Add + Hold) -->
+                <div class="column performers grid-col-2 grid-row-span-2">
+                    <div class="column-header">
+                        <div class="column-header-left">
+                            <h2 style="color: var(--{{ code }}-light);">Performers</h2>
+                            <span class="count-badge perf-count">(0)</span>
+                        </div>
+                        <div class="column-labels">
+                            <div class="col-lbl-alloc" onclick="sortByAlloc(this)">Alloc</div>
+                            <div class="col-lbl-ret">Return %</div>
+                            <div class="col-lbl-imp">Alpha</div>
+                            <div class="col-lbl-rs" title="EM Rank">EM<br>Rank</div>
+                        </div>
+                    </div>
+                    <div class="sub-section">
+                        <ul class="stock-list list-hold"></ul>
+                        <button class="add-btn" onclick="addStock(this, 'perf')">+ Add Stock</button>
+                    </div>
+                </div>
+
+                <!-- Column 3 / Row 1: Under-Performers (Replace + Exit merged) -->
+                <div class="column under-top grid-col-3 grid-row-1">
+                    <div class="column-header">
+                        <div class="column-header-left">
+                            <h2 style="color: var(--text-secondary);">Under-Perf.</h2>
+                            <span class="count-badge under-count">(0)</span>
+                        </div>
+                        <div class="column-labels">
+                            <div class="col-lbl-alloc" onclick="sortByAlloc(this)">Alloc</div>
+                            <div class="col-lbl-ret">Return %</div>
+                            <div class="col-lbl-imp">Alpha</div>
+                            <div class="col-lbl-rs" title="EM Rank">EM<br>Rank</div>
+                        </div>
+                    </div>
+                    <div class="sub-section">
+                        <ul class="stock-list list-replace"></ul>
+                        <button class="add-btn" onclick="addStock(this, 'under')">+ Add Stock</button>
+                    </div>
+                    <div class="totals-wrapper" style="margin-top: 4px;">
+                        <div class="column-total">Total Alpha <span class="total-impact under-total">0.00%</span></div>
+                    </div>
+                </div>
+
+                <!-- Column 3 / Row 2: Others (Cash) -->
+                <div class="column under-bottom grid-col-3 grid-row-2">
+                    <div class="column-header">
+                        <div class="column-header-left">
+                            <h2 style="color: #475569;">Others</h2>
+                            <span class="count-badge cash-count">(0)</span>
+                        </div>
+                        <div class="column-labels">
+                            <div class="col-lbl-alloc" onclick="sortByAlloc(this)">Alloc</div>
+                            <div class="col-lbl-ret" style="visibility: hidden;">Return %</div>
+                            <div class="col-lbl-imp">Alpha</div>
+                            <div class="col-lbl-rs" title="EM Rank">EM<br>Rank</div>
+                        </div>
+                    </div>
+                    <div class="sub-section cash-section" style="margin-bottom: 0;">
+                        <ul class="stock-list list-cash"></ul>
+                        <button class="add-btn" onclick="addStock(this, 'cash')">+ Add Cash</button>
+                    </div>
+                </div>
+
+                <!-- Column 4: Sidebar -->
+                <div class="sidebar-section grid-col-4 grid-row-span-2" style="z-index: 1;">
+                    <div class="sub-section">
+                        <div class="sub-header">Allocation Weight</div>
+                        <div style="padding: 14px 15px; display: flex; flex-direction: column; align-items: center;">
+                            <div class="chart-canvas-container">
+                                <canvas id="{{ code }}PieChart"></canvas>
+                            </div>
+                            <div class="legend">
+                                <div class="legend-item"><div class="legend-left"><div class="legend-color color-super"></div> <span>Super-Perf.</span></div><span class="super-pct">0.0%</span></div>
+                                <div class="legend-item"><div class="legend-left"><div class="legend-color color-perf"></div> <span>Performers</span></div><span class="perf-pct">0.0%</span></div>
+                                <div class="legend-item"><div class="legend-left"><div class="legend-color color-under"></div> <span>Under-Perf.</span></div><span class="under-pct">0.0%</span></div>
+                                <div class="legend-item"><div class="legend-left"><div class="legend-color color-cash"></div> <span>Others</span></div><span class="cash-pct">0.0%</span></div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="sub-section emrank-card">
+                        <div class="sub-header" style="color: #4338ca;">Alloc. in EM Rank ≤ 150</div>
+                        <div style="padding: 10px 14px 12px 14px; display: flex; align-items: baseline; justify-content: space-between; gap: 8px;">
+                            <span class="emrank-val">0.0%</span>
+                            <span class="emrank-sub">across 0 stocks</span>
+                        </div>
+                    </div>
+
+                    <div class="sub-section">
+                        <div class="sub-header" style="color: var(--positive-green);">Top 3 Outperformers</div>
+                        <div style="padding: 5px 10px 8px 10px;">
+                            <ul class="sidebar-list auto-top-list"></ul>
+                        </div>
+                    </div>
+
+                    <div class="sub-section">
+                        <div class="sub-header" style="color: var(--negative-red);">Top 3 Underperformers</div>
+                        <div style="padding: 5px 10px 8px 10px;">
+                            <ul class="sidebar-list auto-worst-list"></ul>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Row 3: Totals -->
+                <div class="totals-wrapper grid-col-1 grid-row-3">
+                    <div class="column-total">Total Alpha <span class="total-impact super-total">0.00%</span></div>
+                </div>
+                <div class="totals-wrapper grid-col-2 grid-row-3">
+                    <div class="column-total">Total Alpha <span class="total-impact perf-total">0.00%</span></div>
+                </div>
+                <div class="totals-wrapper grid-col-3 grid-row-3">
+                    <div class="column-total">Total Alpha <span class="total-impact cash-total">0.00%</span></div>
+                </div>
+                <div class="grid-col-4 grid-row-3" style="padding-left: 20px; display: flex; flex-direction: column; justify-content: flex-end; z-index: 1;">
+                    <div class="grand-total-container">
+                        <span class="grand-total-label">Overall Alpha</span>
+                        <span class="grand-total-val {{ code }}-grand-total">0.00%</span>
+                    </div>
+                </div>
+
+            </div> <!-- End content -->
+            <div class="alpha-note">Stock Alpha computed vs BSE 500 PRI (<span class="pri-echo">0</span>%). Benchmark MTD above is BSE 500 TRI.</div>
+
+            <!-- Page 2: Analytics Footer -->
+            <div class="analytics-footer">
+                <!-- TOP HALF: NAV Chart -->
+                <div class="nav-chart-card">
+                    <div class="chart-title">Fund vs Benchmark NAV (MTD)</div>
+                    <div class="nav-chart-wrapper">
+                        <canvas id="{{ code }}NavLineChart"></canvas>
+                    </div>
+                </div>
+
+                
+            </div>
+        </div>
+    </div>
+{%- endmacro %}
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>TRM PMS Fund Performance Dashboard</title>
+
+    <!-- Primary Font: Plus Jakarta Sans | Number Font: JetBrains Mono -->
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&amp;family=JetBrains+Mono:wght@400;500;600;700;800&amp;display=swap" rel="stylesheet">
+
+    <!-- External Libraries -->
+    {% if not public %}<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>{% endif %}
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
+
+    <style>
+        /* === BASE STYLES & THEME === */
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+
+        :root {
+            --font-primary: 'Plus Jakarta Sans', -apple-system, sans-serif;
+            --font-mono: 'JetBrains Mono', monospace;
+
+            --primary-navy: #090e17;
+            --secondary-navy: #152033;
+            --accent-gold: #d4a574;
+            
+            --positive-green: #10b981;
+            --positive-green-bg: #ecfdf5;
+            --negative-red: #ef4444;
+            --negative-red-bg: #fef2f2;
+            
+            --neutral-50: #f8fafc;
+            --neutral-100: #f1f5f9;
+            --neutral-200: #e2e8f0;
+            --neutral-300: #cbd5e1;
+            --text-primary: #0f172a;
+            --text-secondary: #64748b;
+            
+            /* Fund Themes */
+            --wm-primary: #be123c; --wm-light: #fb7185;
+            --gm-primary: #008080; --gm-light: #4db6ac;
+            --pm-primary: #cc9900; --pm-light: #e6bc22; 
+        }
+
+        body {
+            background: linear-gradient(135deg, var(--primary-navy) 0%, var(--secondary-navy) 100%);
+            font-family: var(--font-primary);
+            padding: 40px 20px 80px 20px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 30px;
+            min-height: 100vh;
+            color: var(--text-primary);
+        }
+
+        /* === CONTROL PANEL === */
+        .controls-wrapper { max-width: 1400px; width: 100%; display: flex; flex-direction: column; gap: 15px; }
+        .controls-panel {
+            background: white; padding: 16px 24px; border-radius: 12px; box-shadow: 0 10px 40px rgba(0, 0, 0, 0.3);
+            display: flex; align-items: center; justify-content: space-between; border-left: 4px solid var(--accent-gold); flex-wrap: wrap; gap: 15px;
+        }
+        .controls-left, .controls-right { display: flex; align-items: center; gap: 12px; }
+
+        .btn {
+            padding: 10px 18px; border: none; border-radius: 8px; cursor: pointer; font-weight: 700; font-size: 13px; color: white;
+            transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1); text-transform: uppercase; letter-spacing: 0.5px; font-family: var(--font-primary);
+            display: flex; align-items: center; justify-content: center; gap: 6px;
+        }
+        .btn:hover:not(:disabled) { transform: translateY(-2px); box-shadow: 0 6px 15px rgba(0, 0, 0, 0.15); }
+        .btn:disabled { opacity: 0.7; cursor: not-allowed; }
+        .btn-edit { background: var(--accent-gold); color: var(--primary-navy); }
+        .btn-sync { background: #0ea5e9; color: white; }
+        .btn-ledger { background: #8b5cf6; color: white; }
+        .btn-settings { background: var(--neutral-200); color: var(--text-primary); }
+        .btn-pdf { background: #4f46e5; color: white; }
+        .btn-save { background: var(--primary-navy); color: white; }
+        .btn-export { background: var(--positive-green); color: white; }
+        .btn-wm { background: var(--wm-primary); color: white; }
+        .btn-gm { background: var(--gm-primary); color: white; }
+        .btn-pm { background: var(--pm-primary); color: white; }
+        .btn-outline { background: white; border: 1px solid var(--neutral-300); color: var(--text-primary); }
+
+        /* Tabs */
+        .tabs { display: flex; gap: 12px; }
+        .tab-btn {
+            padding: 12px 24px; font-size: 15px; font-weight: 700; background: rgba(255,255,255,0.05); color: rgba(255,255,255,0.6);
+            border: 1px solid rgba(255,255,255,0.1); border-radius: 10px; cursor: pointer; transition: all 0.3s ease; letter-spacing: 0.5px; font-family: var(--font-primary);
+        }
+        .tab-btn:hover { background: rgba(255,255,255,0.15); color: white; }
+        .tab-btn.active[data-target="wm-slide"] { background: var(--wm-primary); color: white; border-color: var(--wm-primary); box-shadow: 0 4px 20px rgba(190, 18, 60, 0.4); }
+        .tab-btn.active[data-target="gm-slide"] { background: var(--gm-primary); color: white; border-color: var(--gm-primary); box-shadow: 0 4px 20px rgba(0, 128, 128, 0.4); }
+        .tab-btn.active[data-target="pm-slide"] { background: var(--pm-primary); color: white; border-color: var(--pm-primary); box-shadow: 0 4px 20px rgba(204, 153, 0, 0.4); }
+        .tab-btn.active[data-target="trends-slide"] { background: var(--accent-gold); color: var(--primary-navy); border-color: var(--accent-gold); box-shadow: 0 4px 20px rgba(212, 165, 116, 0.4); }
+
+        /* === MODALS === */
+        .modal-overlay {
+            position: fixed; top: 0; left: 0; width: 100vw; height: 100vh; background: rgba(9, 14, 23, 0.8);
+            display: none; justify-content: center; align-items: center; z-index: 1000; backdrop-filter: blur(4px);
+        }
+        .modal-overlay.active { display: flex; animation: fadeIn 0.2s ease; }
+        .modal-content {
+            background: white; width: 100%; max-width: 550px; border-radius: 16px; padding: 30px;
+            box-shadow: 0 20px 50px rgba(0,0,0,0.5); display: flex; flex-direction: column; gap: 20px;
+        }
+        .modal-header { display: flex; justify-content: space-between; align-items: center; border-bottom: 2px solid var(--neutral-100); padding-bottom: 15px; }
+        .modal-header h2 { font-size: 20px; font-weight: 800; color: var(--primary-navy); margin: 0; }
+        .close-btn { background: none; border: none; font-size: 24px; cursor: pointer; color: var(--text-secondary); transition: color 0.2s; }
+        .close-btn:hover { color: var(--negative-red); }
+        
+        .input-group { display: flex; flex-direction: column; gap: 8px; }
+        .input-group label { font-size: 13px; font-weight: 700; color: var(--text-secondary); text-transform: uppercase; letter-spacing: 0.5px; }
+        .input-group input[type="url"], .input-group input[type="text"], .input-group input[type="number"] {
+            padding: 10px 14px; border: 1px solid var(--neutral-300); border-radius: 8px; font-size: 14px; font-family: var(--font-primary); outline: none; transition: border 0.2s;
+        }
+        .input-group input[type="url"]:focus { border-color: var(--accent-gold); }
+        .modal-divider { height: 1px; background: var(--neutral-200); margin: 10px 0; }
+        
+        /* Ledger Specifics */
+        .ledger-actions { display: flex; gap: 10px; margin-bottom: 15px; }
+        .ledger-list { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 10px; max-height: 300px; overflow-y: auto; }
+        .ledger-item { background: var(--neutral-50); border: 1px solid var(--neutral-200); padding: 12px 15px; border-radius: 8px; display: flex; justify-content: space-between; align-items: center; }
+        .ledger-info { display: flex; flex-direction: column; gap: 4px; }
+        .ledger-tag { font-size: 10px; font-weight: 800; text-transform: uppercase; padding: 2px 6px; border-radius: 4px; background: var(--primary-navy); color: white; display: inline-block; width: max-content; }
+        .ledger-tag.weekly { background: #0ea5e9; }
+        .ledger-tag.monthly { background: #8b5cf6; }
+        .ledger-date { font-size: 14px; font-weight: 600; color: var(--text-primary); }
+
+        /* === SLIDE CONTAINER === */
+        .slide-wrapper { display: none; animation: slideUp 0.4s cubic-bezier(0.16, 1, 0.3, 1); width: 100%; max-width: 1400px; }
+        .slide-wrapper.active { display: block; }
+        @keyframes slideUp { from { opacity: 0; transform: translateY(15px); } to { opacity: 1; transform: translateY(0); } }
+
+        .slide-container { width: 100%; background: white; box-shadow: 0 25px 60px rgba(0, 0, 0, 0.5); padding: 28px 26px; border-radius: 16px; display: flex; flex-direction: column; }
+        .wm-theme { border-top: 8px solid var(--wm-primary); }
+        .gm-theme { border-top: 8px solid var(--gm-primary); }
+        .pm-theme { border-top: 8px solid var(--pm-primary); }
+        .trends-theme { border-top: 8px solid var(--accent-gold); }
+
+        /* === HEADER === */
+        .header { display: flex; justify-content: space-between; align-items: center; border-bottom: 2px solid var(--neutral-100); padding-bottom: 14px; margin-bottom: 18px; }
+        .header h1 { font-size: 28px; font-weight: 800; letter-spacing: -0.5px; margin: 0; }
+        .wm-theme .header h1 { color: var(--wm-primary); }
+        .gm-theme .header h1 { color: var(--gm-primary); }
+        .pm-theme .header h1 { color: var(--pm-primary); }
+        .trends-theme .header h1 { color: var(--primary-navy); }
+        
+        .fund-header-info { display: flex; align-items: center; gap: 15px; }
+        .fund-benchmark-label { font-size: 13px; font-weight: 700; color: var(--text-secondary); background: var(--neutral-50); padding: 6px 12px; border-radius: 8px; border: 1px solid var(--neutral-200); display: flex; align-items: center; gap: 8px; }
+        .fund-benchmark-input { width: 90px; border: 1px solid var(--neutral-300); background: white; font-weight: 700; font-size: 13px; color: var(--primary-navy); outline: none; border-radius: 4px; padding: 2px 4px; text-align: right; font-family: var(--font-mono); }
+        /* MTD stat block (replaces the XIRR table) */
+        .mtd-block { display: flex; align-items: stretch; gap: 8px; }
+        .mtd-stat { display: flex; flex-direction: column; gap: 3px; background: var(--neutral-50); border: 1px solid var(--neutral-200); border-radius: 8px; padding: 6px 12px; min-width: 96px; }
+        .mtd-lbl { font-size: 9px; font-weight: 800; color: var(--text-secondary); text-transform: uppercase; letter-spacing: 0.7px; white-space: nowrap; }
+        .mtd-val { font-family: var(--font-mono); font-size: 16px; font-weight: 700; color: var(--primary-navy); letter-spacing: -0.5px; outline: none; }
+        .mtd-alpha { padding: 0 4px; border-radius: 5px; width: max-content; }
+        .alpha-note { margin-top: 14px; font-size: 10px; font-weight: 600; color: var(--text-secondary); letter-spacing: 0.3px; text-transform: uppercase; }
+
+        /* EM Rank exposure tile */
+        .emrank-val { font-size: 22px; font-weight: 900; color: var(--primary-navy); letter-spacing: -1px; font-family: var(--font-primary); }
+        .emrank-sub { font-size: 10px; font-weight: 700; color: var(--text-secondary); text-transform: uppercase; letter-spacing: 0.5px; text-align: right; line-height: 1.3; }
+
+        .header .date { color: var(--text-secondary); font-size: 14px; font-weight: 700; background: var(--neutral-50); padding: 8px 16px; border-radius: 8px; border: 1px solid var(--neutral-200); letter-spacing: 0.5px; text-transform: uppercase; }
+
+        /* === MAIN CONTENT (STRICT GRID ALIGNMENT) === */
+        .content { 
+            display: grid; 
+            grid-template-columns: repeat(3, minmax(200px, 1fr)) 270px; 
+            grid-template-rows: max-content 1fr max-content;
+            column-gap: 25px; 
+            row-gap: 0; 
+            flex: 1; 
+            align-items: start;
+        }
+
+        /* Grid Placement Helpers */
+        .grid-col-1 { grid-column: 1; }
+        .grid-col-2 { grid-column: 2; }
+        .grid-col-3 { grid-column: 3; }
+        .grid-col-4 { grid-column: 4; }
+        .grid-row-1 { grid-row: 1; }
+        .grid-row-2 { grid-row: 2; }
+        .grid-row-3 { grid-row: 3; align-self: end; padding-top: 16px; }
+        .grid-row-span-2 { grid-row: 1 / span 2; }
+
+        .column { display: flex; flex-direction: column; min-width: 0; }
+        .under-bottom { align-self: end; } /* Pins the Others card to the exact bottom line */
+        
+        .column-header { border-bottom: 2px solid var(--primary-navy); padding-bottom: 9px; margin-bottom: 12px; display: flex; flex-wrap: wrap; row-gap: 5px; justify-content: space-between; align-items: center; padding-right: 7px; min-height: 40px; }
+        .column-header-left { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
+        .column-header h2 { font-size: 13px; margin: 0; font-weight: 800; letter-spacing: 0.2px; text-transform: uppercase; white-space: nowrap; }
+        .count-badge { flex-shrink: 0; font-size: 11px; color: var(--text-secondary); font-weight: 700; background: var(--neutral-100); padding: 2px 5px; border-radius: 6px; margin-left: 0; margin-right: 2px; }
+        
+        /* Strict Alignment Widths */
+        .column-labels { display: flex; gap: 0; font-size: 11px; color: var(--text-secondary); font-weight: 700; text-transform: uppercase; align-items: center; flex-shrink: 0; margin-left: auto; }
+        .column-labels > * { margin-left: 5px; }
+        .col-lbl-alloc { width: 40px; text-align: right; color: var(--accent-gold); margin-right: 8px; cursor: pointer; user-select: none; }
+        .col-lbl-ret { width: 44px; text-align: center; color: #94a3b8; font-weight: 600; font-size: 10px; opacity: 0.9; }
+        .col-lbl-imp { width: 52px; text-align: center; color: var(--primary-navy); font-weight: 800; font-size: 10px; }
+
+        /* === BIFURCATION CARDS & LISTS === */
+        .sub-section { background: #ffffff; border: 1px solid var(--neutral-200); border-radius: 10px; margin-bottom: 10px; box-shadow: 0 2px 8px rgba(0,0,0,0.02); overflow: hidden; display: flex; flex-direction: column; }
+        .sub-section:last-child { margin-bottom: 0; }
+        .sub-header { font-size: 11px; font-weight: 700; color: var(--text-secondary); background: var(--neutral-50); border-bottom: 1px solid var(--neutral-200); padding: 6px 14px; margin: 0; display: flex; align-items: center; justify-content: flex-start; text-transform: uppercase; letter-spacing: 1px; }
+        .stock-list { list-style: none; padding: 4px 6px; margin: 0; font-size: 14px; }
+        .stock-list li { display: flex; justify-content: space-between; padding: 5px 6px; border-bottom: 1px solid var(--neutral-100); color: var(--text-primary); align-items: center; border-radius: 6px; transition: all 0.2s ease; min-width: 0; }
+        .stock-list li:last-child { border-bottom: none; }
+        .stock-name { font-weight: 600; color: var(--primary-navy); letter-spacing: -0.2px; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 68px; }
+        
+        .val-group { display: flex; align-items: center; gap: 0; justify-content: flex-end; flex-shrink: 0; }
+        .val-group > * { margin-left: 5px; }
+        .weight-val { font-size: 11px; color: var(--accent-gold); width: 40px; text-align: right; font-family: var(--font-mono); font-weight: 600; margin-right: 8px; }
+        .ret-val { font-size: 11px; color: #94a3b8; width: 44px; text-align: center; font-family: var(--font-mono); font-weight: 500; }
+        .impact-val { display: inline-block; font-weight: 800; font-size: 12px; width: 52px; text-align: center; font-family: var(--font-primary); padding: 3px 4px; border-radius: 6px; letter-spacing: -0.5px; }
+        
+        .impact-green { color: var(--positive-green) !important; background: var(--positive-green-bg); }
+        .impact-red { color: var(--negative-red) !important; background: var(--negative-red-bg); }
+        .impact-zero { color: var(--text-secondary) !important; background: var(--neutral-100); }
+        .col-lbl-rs { width: 32px; text-align: center; color: #4338ca; font-weight: 800; font-size: 10px; white-space: nowrap; line-height: 1.2; }
+        .rs-val { display: inline-block; font-weight: 800; font-size: 13px; width: 32px; text-align: center; font-family: var(--font-primary); padding: 3px 2px; border-radius: 6px; letter-spacing: -0.5px; color: #000000 !important; background: #e2e4ee !important; }
+
+        /* Cash Specific Style */
+        .list-cash .ret-val { visibility: hidden !important; }
+
+        /* === TOTALS (Row 3 Locked Alignment) === */
+        .totals-wrapper { display: flex; flex-direction: column; width: 100%; }
+        .column-total { display: flex; justify-content: space-between; font-size: 12px; font-weight: 700; padding-top: 10px; border-top: 2px solid var(--neutral-200); color: var(--text-primary); letter-spacing: 0.5px; text-transform: uppercase; }
+        .total-impact { font-family: var(--font-primary); font-weight: 800; font-size: 14px; letter-spacing: -0.5px;}
+        .grand-total-container { background: #ffffff; border: 2px solid var(--primary-navy); border-radius: 10px; padding: 12px 15px; display: flex; justify-content: space-between; align-items: center; box-shadow: 0 8px 20px rgba(9, 14, 23, 0.08); width: 100%; }
+        .grand-total-label { font-size: 17px; font-weight: 900; color: var(--primary-navy); text-transform: uppercase; letter-spacing: 0.5px; }
+        .grand-total-val { font-family: var(--font-primary); font-weight: 900; font-size: 17px; padding: 6px 10px; border-radius: 8px; letter-spacing: -0.5px; }
+
+        /* === SIDEBAR === */
+        .sidebar-section { display: flex; flex-direction: column; padding-left: 20px; }
+        .pie-container { width: 100%; display: flex; flex-direction: column; align-items: center; margin-bottom: 25px; }
+        .chart-title { font-size: 12px; font-weight: 700; color: var(--text-secondary); margin-bottom: 10px; text-align: center; text-transform: uppercase; letter-spacing: 1px; }
+        .chart-canvas-container { height: 130px; width: 130px; margin-bottom: 15px; position: relative; }
+        .legend { width: 100%; display: flex; flex-direction: column; gap: 7px; font-size: 13px; padding: 0 10px; }
+        .legend-item { display: flex; align-items: center; justify-content: space-between; font-weight: 600; color: var(--text-secondary); }
+        .legend-left { display: flex; align-items: center; gap: 10px; }
+        .legend-color { width: 14px; height: 14px; border-radius: 4px; }
+
+        .wm-theme .color-super { background: linear-gradient(135deg, var(--wm-primary), #9f1239); }
+        .wm-theme .color-perf { background: linear-gradient(135deg, var(--wm-light), #f43f5e); }
+        .gm-theme .color-super { background: linear-gradient(135deg, var(--gm-primary), #004d4d); }
+        .gm-theme .color-perf { background: linear-gradient(135deg, var(--gm-light), #26a69a); }
+        .pm-theme .color-super { background: linear-gradient(135deg, var(--pm-primary), #997300); }
+        .pm-theme .color-perf { background: linear-gradient(135deg, var(--pm-light), #e6bc22); }
+        .color-under { background: linear-gradient(135deg, #cbd5e1, #94a3b8); }
+        .color-cash { background: #475569; }
+        .legend-item span:last-child { font-family: var(--font-primary); font-weight: 600; color: var(--text-primary); }
+
+        .sidebar-list { list-style: none; padding: 0; margin: 0; font-size: 12px; }
+        .sidebar-list li { display: flex; justify-content: space-between; padding: 3px 0; border-bottom: 1px dashed var(--neutral-200); align-items: center; }
+        .sidebar-list span:first-child { font-weight: 600; color: var(--primary-navy); }
+        .sidebar-list span:last-child { font-weight: 800; font-family: var(--font-primary); padding: 2px 6px; border-radius: 4px; letter-spacing: -0.5px; }
+
+        /* === TOAST NOTICES === */
+        #toastStack { position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%); z-index: 4000; display: flex; flex-direction: column; gap: 10px; align-items: center; width: min(560px, calc(100vw - 40px)); }
+        .toast { width: 100%; display: flex; align-items: flex-start; gap: 10px; background: #ffffff; border: 1px solid var(--neutral-300); border-left: 4px solid var(--text-secondary); border-radius: 10px; padding: 12px 14px; box-shadow: 0 12px 30px rgba(0,0,0,0.18); font-size: 13px; color: var(--primary-navy); animation: toastIn 0.18s ease-out; }
+        .toast.is-error { border-left-color: var(--negative-red); }
+        .toast.is-success { border-left-color: var(--positive-green); }
+        .toast-icon { font-size: 14px; line-height: 1.5; flex-shrink: 0; }
+        .toast-body { flex: 1; min-width: 0; }
+        .toast-title { font-weight: 800; letter-spacing: 0.2px; margin-bottom: 2px; }
+        .toast-msg { color: var(--text-secondary); font-weight: 600; line-height: 1.45; word-break: break-word; }
+        .toast-close { background: none; border: none; cursor: pointer; font-size: 15px; color: var(--text-secondary); padding: 0 2px; line-height: 1.2; flex-shrink: 0; }
+        @keyframes toastIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
+        @media print { #toastStack { display: none !important; } }
+
+        /* === ANALYTICS FOOTER === */
+        .analytics-footer { margin-top: 20px; border-top: 2px solid var(--neutral-200); padding-top: 18px; display: flex; flex-direction: column; gap: 20px; }
+        .nav-chart-card { background: #ffffff; border: 1px solid var(--neutral-200); border-radius: 12px; padding: 14px 16px; box-shadow: 0 4px 15px rgba(0,0,0,0.03); width: 100%; }
+        .nav-chart-wrapper { height: 190px; width: 100%; }
+        .metrics-grid { display: grid; grid-template-columns: 2fr 1fr 1fr; gap: 20px; }
+        .metric-card { background: #ffffff; border: 1px solid var(--neutral-200); border-radius: 12px; padding: 20px; box-shadow: 0 4px 15px rgba(0,0,0,0.03); }
+        .metric-card h3 { font-size: 13px; font-weight: 700; color: var(--text-secondary); text-transform: uppercase; letter-spacing: 1px; border-bottom: 1px solid var(--neutral-200); padding-bottom: 10px; margin-bottom: 15px; }
+
+        /* XIRR Table */
+        .xirr-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+        .xirr-table th { font-weight: 700; color: var(--text-secondary); text-transform: uppercase; padding: 8px 4px; border-bottom: 1px solid var(--neutral-200); text-align: right; }
+        .xirr-table th:first-child { text-align: left; }
+        .xirr-table td { padding: 12px 4px; border-bottom: 1px dashed var(--neutral-200); text-align: right; font-family: var(--font-mono); font-weight: 700; color: var(--primary-navy); transition: color 0.3s ease; }
+        .xirr-table td:first-child { text-align: left; font-family: var(--font-primary); font-weight: 700; color: var(--text-primary); }
+        .xirr-table tr:last-child td { border-bottom: none; }
+
+        /* Text Areas */
+        .text-entry { font-size: 13px; line-height: 1.6; font-weight: 500; color: var(--primary-navy); margin-bottom: 10px; }
+        .text-entry strong { color: var(--text-secondary); font-size: 11px; text-transform: uppercase; display: block; margin-bottom: 2px; }
+
+        /* === HISTORICAL TRENDS TAB === */
+        .trends-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; width: 100%; }
+        .trend-card { background: #ffffff; border: 1px solid var(--neutral-200); border-radius: 12px; padding: 20px; box-shadow: 0 4px 15px rgba(0,0,0,0.03); display: flex; flex-direction: column; }
+        .trend-chart-wrapper { height: 250px; width: 100%; position: relative; }
+        .trend-selector {
+            padding: 8px 12px; border: 1px solid var(--neutral-300); border-radius: 8px; font-size: 13px; font-family: var(--font-primary); font-weight: 600; outline: none; background: var(--neutral-50); color: var(--primary-navy); cursor: pointer;
+        }
+
+        /* === EDIT MODE === */
+        .editing { background: rgba(212, 165, 116, 0.02); }
+        .editable-text { border: none; background: transparent; color: inherit; font-family: inherit; font-size: inherit; font-weight: inherit; padding: 0; outline: none; }
+        .editing .editable-text { border-bottom: 1px dashed var(--accent-gold); background: rgba(212, 165, 116, 0.15); padding: 2px 6px; border-radius: 4px; }
+        .editing .editable-text:focus { border-bottom: 1px solid var(--accent-gold); background: rgba(212, 165, 116, 0.3); }
+
+        .delete-btn { display: none; border-radius: 4px; cursor: pointer; padding: 4px 8px; font-size: 11px; border: 1px solid var(--neutral-200); background: var(--neutral-100); transition: all 0.2s; }
+        .editing .delete-btn { display: inline-block; }
+        .delete-btn:hover { background: var(--negative-red-bg); color: var(--negative-red); border-color: var(--negative-red); }
+        
+        .add-btn { display: none; width: calc(100% - 16px); margin: 4px 8px 10px 8px; padding: 8px; background: var(--neutral-50); color: var(--text-secondary); border: 1px dashed var(--neutral-300); border-radius: 8px; cursor: pointer; font-weight: 700; font-size: 12px; transition: all 0.2s; text-transform: uppercase; letter-spacing: 0.8px; font-family: var(--font-primary); }
+        .editing .add-btn { display: block; }
+        .add-btn:hover { border-color: var(--accent-gold); background: rgba(212, 165, 116, 0.08); color: var(--primary-navy); }
+
+        /* === PRINT STYLES === */
+        @media print {
+            @page { size: landscape; margin: 0; }
+            body { background: white; padding: 0; display: block; }
+            .controls-wrapper, .modal-overlay { display: none !important; }
+            .slide-wrapper { display: none !important; }
+            .slide-wrapper.active { display: block !important; }
+            .slide-container { box-shadow: none; padding: 0; border-radius: 0; width: 100%; max-width: 1400px; margin: 0 auto; page-break-inside: avoid; }
+            .analytics-footer { page-break-before: always; break-before: page; break-inside: avoid; page-break-inside: avoid; margin-top: 0; padding-top: 20px; border-top: none; }
+            .nav-chart-card { break-inside: avoid; page-break-inside: avoid; }
+            .nav-chart-wrapper { break-inside: avoid; page-break-inside: avoid; }
+            .trends-grid { grid-template-columns: 1fr; gap: 30px; }
+        }
+
+        /* === IN THE APP: live status, the loaded-snapshot banner, the ledger's date and delete === */
+        a.btn { text-decoration: none; }
+        .status-line { display: flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 700; color: var(--text-secondary); letter-spacing: 0.3px; }
+        .status-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--positive-green); flex-shrink: 0; }
+        .status-dot.warn { background: var(--negative-red); }
+        .view-banner { display: none; align-items: center; gap: 10px; background: rgba(212, 165, 116, 0.15); border: 1px solid var(--accent-gold); border-radius: 8px; padding: 5px 6px 5px 12px; font-size: 13px; font-weight: 700; color: var(--primary-navy); }
+        .view-banner.active { display: flex; }
+        .view-banner .unsaved { color: var(--negative-red); font-size: 10px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.6px; }
+        .view-banner .btn { padding: 6px 10px; font-size: 11px; }
+        .ledger-date-row { display: flex; align-items: center; gap: 10px; }
+        .ledger-date-row label { font-size: 12px; font-weight: 700; color: var(--text-secondary); text-transform: uppercase; letter-spacing: 0.5px; }
+        .ledger-date-row input { flex: 1; padding: 8px 10px; border: 1px solid var(--neutral-300); border-radius: 8px; font-family: var(--font-primary); font-weight: 600; font-size: 13px; color: var(--primary-navy); outline: none; }
+        .ledger-item.current { border-color: var(--accent-gold); background: rgba(212, 165, 116, 0.08); }
+        .ledger-sub { font-size: 11px; font-weight: 600; color: var(--text-secondary); }
+        .ledger-btns { display: flex; gap: 6px; align-items: center; }
+        .btn-del { padding: 6px 9px !important; font-size: 11px !important; color: var(--negative-red) !important; }
+        .toast.is-info { border-left-color: var(--accent-gold); }
+
+        /* === PHONES (added in the app; wider screens and the PDF are untouched) ===
+           The four-column grid becomes one column in reading order: Super-Perf. and its total,
+           Performers and its total, Under-Perf., Others and its total, Overall Alpha, then the
+           sidebar. Controls wrap, and the Trends charts stack. */
+        @media (max-width: 700px) {
+            body { padding: 14px 10px 60px; gap: 16px; }
+            .tabs { flex-wrap: wrap; gap: 8px; }
+            .tab-btn { flex: 1 1 calc(50% - 8px); padding: 11px 8px; font-size: 13px; }
+            .controls-panel { padding: 12px 14px; gap: 10px; }
+            .controls-left, .controls-right { flex-wrap: wrap; gap: 8px; }
+            .controls-right .btn { padding: 10px 12px; font-size: 12px; }
+            .view-banner { flex-wrap: wrap; }
+            .slide-container { padding: 18px 14px; }
+            .header { flex-direction: column; align-items: flex-start; gap: 10px; }
+            .header h1 { font-size: 22px; }
+            .fund-header-info { flex-wrap: wrap; gap: 8px; width: 100%; }
+            .mtd-block { width: 100%; }
+            .mtd-stat { flex: 1; min-width: 0; padding: 6px 8px; }
+            .mtd-lbl { font-size: 10px; }
+            .content { display: flex; flex-direction: column; gap: 14px; }
+            .content > * { align-self: stretch; }
+            .content > div:first-child { display: none; }               /* the column divider */
+            .content > .super-performers { order: 1; }
+            .content > .totals-wrapper.grid-col-1 { order: 2; }
+            .content > .performers { order: 3; }
+            .content > .totals-wrapper.grid-col-2 { order: 4; }
+            .content > .under-top { order: 5; }
+            .content > .under-bottom { order: 6; }
+            .content > .totals-wrapper.grid-col-3 { order: 7; }
+            .content > .grid-col-4.grid-row-3 { order: 8; padding-left: 0 !important; }
+            .content > .sidebar-section { order: 9; padding-left: 0; }
+            .grid-row-3 { padding-top: 0; }
+            .stock-name { max-width: none; min-width: 0; }
+            .trends-grid { grid-template-columns: minmax(0, 1fr); }
+            .trend-card { padding: 14px; }
+            .modal-overlay { padding: 10px; }
+            .modal-content { padding: 18px; max-height: calc(100vh - 20px); overflow-y: auto; }
+            .ledger-actions { flex-wrap: wrap; }
+        }
+    </style>
+</head>
+<body>
+
+    <!-- Controls Area -->
+    <div class="controls-wrapper">
+        <div class="tabs">
+            <button class="tab-btn active" data-target="wm-slide" onclick="switchTab('wm-slide', this)">Wealth Mantra</button>
+            <button class="tab-btn" data-target="gm-slide" onclick="switchTab('gm-slide', this)">Growth Mantra</button>
+            <button class="tab-btn" data-target="pm-slide" onclick="switchTab('pm-slide', this)">Profit Mantra</button>
+            <button class="tab-btn" data-target="trends-slide" onclick="switchTab('trends-slide', this)">📈 Historical Trends</button>
+        </div>
+
+        <div class="controls-panel" id="controlsPanel">
+            <div class="controls-left">
+                {% if not public %}<button class="btn btn-edit" id="toggleEditBtn" onclick="toggleEditMode()">✏️ Edit Mode</button>{% endif %}
+                <span class="status-line" id="statusLine"></span>
+                <span class="view-banner" id="viewBanner"><span id="viewLabel"></span><span class="unsaved" id="viewDirty"></span>
+                    <button class="btn btn-outline" onclick="backToLive()">{{ 'Back' if standalone else 'Back to live' }}</button></span>
+            </div>
+
+            <div class="controls-right">
+                {% if not public %}
+                <button class="btn btn-settings" onclick="openModal('settingsModal')">⚙️ Settings</button>
+                <button class="btn btn-sync" id="syncBtn" onclick="syncFromGoogleSheets()">🔄 Sync Live Data</button>
+                {% endif %}
+                <button class="btn btn-ledger" onclick="openModal('ledgerModal')">📓 Ledger</button>
+                <button class="btn btn-pdf" id="exportPdfBtn" onclick="exportPDF()">📄 Export PDF</button>
+                {% if not public %}<button class="btn btn-export" id="saveBtn" onclick="saveHTML()">💾 Export HTML</button>{% endif %}
+                {% if not standalone %}<a class="btn btn-outline" href="{{ boot.home }}" title="Turtle Live">⚡ Live</a>{% endif %}
+            </div>
+        </div>
+    </div>
+
+    <div id="toastStack"></div>
+
+    {% if not public %}
+    <!-- Settings Modal -->
+    <div class="modal-overlay" id="settingsModal">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h2>⚙️ Sync Settings</h2>
+                <button class="close-btn" onclick="closeModal('settingsModal')">✖</button>
+            </div>
+            <div>
+                <p style="font-size: 13px; color: var(--text-secondary); margin-bottom: 15px;">Paste each fund's Google Sheet link: open the fund's tab and copy the address bar (share the sheet as "Anyone with the link: Viewer"), or use a "Publish to web" CSV link. They sync every weekday after the close.</p>
+                <div class="input-group">
+                    <label>Wealth Mantra (WM) URL</label>
+                    <input type="url" id="wmUrlInput" placeholder="https://docs.google.com/spreadsheets/d/…/edit#gid=…">
+                </div>
+                <div class="input-group" style="margin-top: 15px;">
+                    <label>Growth Mantra (GM) URL</label>
+                    <input type="url" id="gmUrlInput" placeholder="https://docs.google.com/spreadsheets/d/…/edit#gid=…">
+                </div>
+                <div class="input-group" style="margin-top: 15px;">
+                    <label>Profit Mantra (PM) URL</label>
+                    <input type="url" id="pmUrlInput" placeholder="https://docs.google.com/spreadsheets/d/…/edit#gid=…">
+                </div>
+                <button class="btn btn-save" style="margin-top: 20px; width: 100%;" onclick="saveSettings()">💾 Save URLs</button>
+            </div>
+
+            <div class="modal-divider"></div>
+
+            <!-- Alpha basis (Price Return Index) -->
+            <div>
+                <h3 style="font-size: 13px; color: var(--text-secondary); text-transform: uppercase; margin-bottom: 4px;">Alpha Basis — BSE 500 PRI</h3>
+                <p style="font-size: 12px; color: var(--text-secondary); margin-bottom: 12px;">Per-stock Alpha is measured against the Price Return Index. The Benchmark MTD shown on each slide is the Total Return Index, entered directly on the slide.</p>
+                <div style="display: flex; gap: 10px;">
+                    <div class="input-group" style="flex:1; min-width:0;"><label>WM PRI %</label><input type="number" step="0.001" class="pri-mirror" style="width:100%; box-sizing:border-box;" data-fund="wm-theme" oninput="syncPri(this)"></div>
+                    <div class="input-group" style="flex:1; min-width:0;"><label>GM PRI %</label><input type="number" step="0.001" class="pri-mirror" style="width:100%; box-sizing:border-box;" data-fund="gm-theme" oninput="syncPri(this)"></div>
+                    <div class="input-group" style="flex:1; min-width:0;"><label>PM PRI %</label><input type="number" step="0.001" class="pri-mirror" style="width:100%; box-sizing:border-box;" data-fund="pm-theme" oninput="syncPri(this)"></div>
+                </div>
+            </div>
+
+            <div class="modal-divider"></div>
+
+            <!-- Manual Overrides (Hidden Inputs) -->
+            <div style="margin-top: 10px;">
+                <h3 style="font-size: 13px; color: var(--text-secondary); text-transform: uppercase; margin-bottom: 10px;">Manual Excel Overrides</h3>
+                <div style="display: flex; gap: 10px;">
+                    <input type="file" id="wmFileInput" accept=".xlsx, .xls, .csv" style="display: none;" onchange="processExcel(event, 'wm-theme')">
+                    <input type="file" id="gmFileInput" accept=".xlsx, .xls, .csv" style="display: none;" onchange="processExcel(event, 'gm-theme')">
+                    <input type="file" id="pmFileInput" accept=".xlsx, .xls, .csv" style="display: none;" onchange="processExcel(event, 'pm-theme')">
+                    <button class="btn btn-wm" style="flex:1; font-size: 11px;" onclick="document.getElementById('wmFileInput').click()">WM Excel</button>
+                    <button class="btn btn-gm" style="flex:1; font-size: 11px;" onclick="document.getElementById('gmFileInput').click()">GM Excel</button>
+                    <button class="btn btn-pm" style="flex:1; font-size: 11px;" onclick="document.getElementById('pmFileInput').click()">PM Excel</button>
+                </div>
+            </div>
+        </div>
+    </div>
+    {% endif %}
+
+    <!-- Ledger Modal -->
+    <div class="modal-overlay" id="ledgerModal">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h2>📓 Ledger History</h2>
+                <button class="close-btn" onclick="closeModal('ledgerModal')">✖</button>
+            </div>
+
+            {% if not public %}
+            <div class="ledger-date-row"><label for="ledgerDate">Date</label><input type="date" id="ledgerDate"></div>
+            <div class="ledger-actions">
+                <button class="btn btn-sync" style="flex:1;" onclick="saveSnapshot('Weekly')">💾 Save as Weekly</button>
+                <button class="btn btn-ledger" style="flex:1;" onclick="saveSnapshot('Monthly')">💾 Save as Monthly</button>
+            </div>
+            {% endif %}
+
+            <ul class="ledger-list" id="ledgerListUI">
+                <!-- Ledger items dynamically injected here -->
+            </ul>
+
+            {% if not public %}
+            <div class="modal-divider"></div>
+
+            <div style="display: flex; gap: 10px;">
+                <button class="btn btn-outline" style="flex:1;" onclick="exportLedger()">📥 Export JSON</button>
+                <input type="file" id="ledgerImportInput" accept=".json" style="display: none;" onchange="importLedger(event)">
+                <button class="btn btn-outline" style="flex:1;" onclick="document.getElementById('ledgerImportInput').click()">📤 Import JSON</button>
+            </div>
+            {% endif %}
+        </div>
+    </div>
+
+    <!-- ==============================================
+         SLIDE 1: WEALTH MANTRA
+         ============================================== -->
+    {{ fund_slide('wm', true) }}
+
+    <!-- ==============================================
+         SLIDE 2: GROWTH MANTRA
+         ============================================== -->
+    {{ fund_slide('gm', false) }}
+
+    <!-- ==============================================
+         SLIDE 3: PROFIT MANTRA
+         ============================================== -->
+    {{ fund_slide('pm', false) }}
+
+    <div id="trends-slide" class="slide-wrapper">
+        <div class="slide-container trends-theme">
+            <div class="header">
+                <h1>Historical Trends &amp; Analytics</h1>
+                <div class="fund-header-info">
+                    <select class="trend-selector" id="trendsFundSelector" onchange="renderTrends()">
+                        <option value="wm">Wealth Mantra</option>
+                        <option value="gm">Growth Mantra</option>
+                        <option value="pm">Profit Mantra</option>
+                    </select>
+                </div>
+            </div>
+
+            <div class="trends-grid">
+                <!-- Chart 1: Overall Alpha -->
+                <div class="trend-card">
+                    <div class="chart-title">Overall Alpha</div>
+                    <div class="trend-chart-wrapper"><canvas id="trendImpactChart"></canvas></div>
+                </div>
+
+                <!-- Chart 2: Allocation Shifts -->
+                <div class="trend-card">
+                    <div class="chart-title">Allocation Shifts (Weight %)</div>
+                    <div class="trend-chart-wrapper"><canvas id="trendAllocChart"></canvas></div>
+                </div>
+
+                <!-- Chart 3: Win/Loss Ratio -->
+                <div class="trend-card">
+                    <div class="chart-title">Win/Loss Ratio (# of Stocks)</div>
+                    <div class="trend-chart-wrapper"><canvas id="trendWinLossChart"></canvas></div>
+                </div>
+
+                <!-- Chart 4: Stock Specific Tracker -->
+                <div class="trend-card">
+                    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom: 15px;">
+                        <div class="chart-title" style="margin:0;">Stock Tracker (Return %)</div>
+                        <select class="trend-selector" id="trendsStockSelector" onchange="updateStockTrend()">
+                            <option value="">-- Select Stock --</option>
+                        </select>
+                    </div>
+                    <div class="trend-chart-wrapper"><canvas id="trendStockChart"></canvas></div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Javascript Engine -->
+    <script>
+        const FR = {{ boot | tojson }};
+        const IS_PUBLIC = !!FR.public;
+        const FUNDS = ['wm', 'gm', 'pm'];
+        const THEME = { wm: 'wm-theme', gm: 'gm-theme', pm: 'pm-theme' };
+
+        let isEditMode = false;
+        let chartInstances = {};
+
+        // Ledger: the saved snapshots, newest first (light: what the list and the Trends charts need)
+        let ledgerData = FR.snapshots || [];
+        let stockHistoryGlobal = {};
+
+        // What the slides show: the live state (viewing = null) or a saved snapshot ({id, date, type}).
+        let viewing = null;
+        let dirty = false;              // a loaded snapshot was changed and not saved yet
+        const base = {};                // fund -> state as last loaded or saved, to tell what changed
+
+        const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+        const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+        const fmtDay = d => { if (!d) return ''; const [y, m, dd] = d.slice(0, 10).split('-'); return `${+dd} ${MONTHS[+m - 1]} ${y}`; };
+        const fmtStamp = s => s ? `${fmtDay(s)}, ${s.slice(11, 16)}` : '';
+        const todayIso = () => { const d = new Date(); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
+        const apiUrl = (key, fund) => FR.api[key].replace('FUND', fund);
+        const snapUrl = id => FR.api.snapshot.replace(/\/0$/, '/' + id);
+
+        // Server calls. A signed-out session comes back as the login page, not JSON: say so.
+        async function api(method, url, body) {
+            try {
+                const res = await fetch(url, { method, headers: body ? { 'Content-Type': 'application/json' } : {},
+                                               body: body ? JSON.stringify(body) : undefined });
+                const isJson = (res.headers.get('content-type') || '').includes('application/json');
+                const data = isJson ? await res.json() : { error: res.redirected ? 'Signed out: reload the page and sign in.' : 'Unexpected reply from the app.' };
+                return { ok: res.ok && isJson, status: res.status, data };
+            } catch (e) {
+                return { ok: false, status: 0, data: { error: 'Could not reach the app.' } };
+            }
+        }
+
+        function emptyState(fund) {
+            return { benchmark: '0', titleDate: 'Monthly Review', title: fund.toUpperCase() + ' – Performance Breakdown',
+                     xirr: { fund_mtd: '0.00%', bench_mtd: '0.00%' }, navDates: [], fundNavs: [], benchNavs: [], stocks: [], textEntries: [] };
+        }
+        // Compare states ignoring stock order (sorting a column is not an edit).
+        const stocksKey = st => JSON.stringify((st || []).map(x => JSON.stringify(x)).sort());
+        const stateKey = s => JSON.stringify(Object.assign({}, s, { stocks: stocksKey(s && s.stocks) }));
+
+        // === MODALS & UI STATE ===
+        function openModal(id) {
+            if (id === 'settingsModal') refreshPriMirrors();
+            document.getElementById(id).classList.add('active');
+            if (id === 'settingsModal') {
+                const urls = FR.urls || {};
+                document.getElementById('wmUrlInput').value = urls.wm || '';
+                document.getElementById('gmUrlInput').value = urls.gm || '';
+                document.getElementById('pmUrlInput').value = urls.pm || '';
+            }
+            if (id === 'ledgerModal') {
+                const d = document.getElementById('ledgerDate');
+                if (d) { d.max = todayIso(); d.value = viewing && viewing.date ? viewing.date : todayIso(); }
+                renderLedger();
+            }
+        }
+
+        function closeModal(id) {
+            document.getElementById(id).classList.remove('active');
+        }
+
+        async function saveSettings() {
+            const urls = {
+                wm: document.getElementById('wmUrlInput').value.trim(),
+                gm: document.getElementById('gmUrlInput').value.trim(),
+                pm: document.getElementById('pmUrlInput').value.trim()
+            };
+            const r = await api('POST', FR.api.sheets, { urls });
+            if (!r.ok) { showToast('error', 'URLs not saved', r.data.error || 'Try again.'); return; }
+            FR.urls = r.data.urls;
+            closeModal('settingsModal');
+            showToast('success', 'Google Sheet URLs Saved!', '');
+        }
+
+        function switchTab(targetId, btnElement) {
+            document.querySelectorAll('.slide-wrapper').forEach(slide => slide.classList.remove('active'));
+            document.getElementById(targetId).classList.add('active');
+
+            document.querySelectorAll('.tab-btn').forEach(btn => btn.classList.remove('active'));
+            btnElement.classList.add('active');
+
+            if(chartInstances[targetId.replace('slide', 'NavLineChart')]) {
+                chartInstances[targetId.replace('slide', 'NavLineChart')].resize();
+            }
+
+            if(targetId === 'trends-slide') {
+                renderTrends();
+            }
+        }
+        const trendsActive = () => document.getElementById('trends-slide').classList.contains('active');
+
+        function toggleEditMode() {
+            isEditMode = !isEditMode;
+            document.body.classList.toggle('editing', isEditMode);
+
+            const editables = document.querySelectorAll('.editable-text');
+            editables.forEach(el => {
+                if(isEditMode) el.setAttribute('contenteditable', 'true');
+                else el.removeAttribute('contenteditable');
+            });
+
+            const toggleBtn = document.getElementById('toggleEditBtn');
+            toggleBtn.innerHTML = isEditMode ? '✅ Lock Screen' : '✏️ Edit Mode';
+            toggleBtn.style.backgroundColor = isEditMode ? 'var(--primary-navy)' : 'var(--accent-gold)';
+            toggleBtn.style.color = isEditMode ? 'white' : 'var(--primary-navy)';
+
+            if (!isEditMode) commitEdits();
+        }
+
+        // Locking the screen keeps the edits: on the live slides they are saved at once;
+        // on a loaded snapshot they wait for Save as Weekly/Monthly in the Ledger.
+        async function commitEdits() {
+            recalculateCharts();
+            if (viewing) { markDirty(); return; }
+            for (const f of FUNDS) await persistLive(f);
+        }
+
+        function markDirty() {
+            if (!viewing) return;
+            dirty = !viewing.id || FUNDS.some(f => stateKey(extractFundState(THEME[f])) !== stateKey(base[f]));
+            renderBanner();
+        }
+
+        // Saves edits to a fund's live slide. Labels, PRI and MTD always; the stock lists only
+        // if no sheet sync rewrote the fund since this page loaded it.
+        async function persistLive(fund) {
+            if (IS_PUBLIC || viewing) return;
+            const theme = THEME[fund], now = extractFundState(theme), was = base[fund];
+            if (!was || stateKey(now) === stateKey(was)) return;
+            const changes = {};
+            ['benchmark', 'titleDate', 'title'].forEach(k => { if (now[k] !== was[k]) changes[k] = now[k]; });
+            ['fund_mtd', 'bench_mtd'].forEach(k => {
+                if ((now.xirr || {})[k] !== (was.xirr || {})[k]) (changes.xirr = changes.xirr || {})[k] = now.xirr[k];
+            });
+            const stocksChanged = stocksKey(now.stocks) !== stocksKey(was.stocks);
+            if (!Object.keys(changes).length && !stocksChanged) return;
+            const r = await api('POST', apiUrl('current', fund), { version: FR.versions[fund], changes, stocks: stocksChanged ? now.stocks : null });
+            if (!r.ok) { showToast('error', fund.toUpperCase() + ' not saved', r.data.error || 'Reload and try again.'); return; }
+            FR.current[fund] = r.data.state;
+            FR.versions[fund] = r.data.version;
+            if (r.data.conflict) {
+                loadFundState(theme, r.data.state);
+                showToast('error', fund.toUpperCase() + ': stock edits not saved', 'The sheet synced meanwhile; its data is shown. Labels, PRI and MTD were saved.');
+            }
+            base[fund] = extractFundState(theme);
+        }
+
+        document.addEventListener('keydown', function(event) {
+            if (event.target.getAttribute('contenteditable') === 'true' && event.key === 'Enter') {
+                event.preventDefault(); event.target.blur();
+            }
+        });
+
+        // Add / Remove Logic
+        function removeStock(btn) { btn.closest('li').remove(); recalculateCharts(); }
+        function addStock(btn, type) {
+            const ul = btn.closest('.sub-section').querySelector('.stock-list');
+            const li = document.createElement('li');
+            const hideRet = type === 'cash' ? 'style="visibility: hidden;"' : '';
+            const scoreMap = { crown: 3, perf: 2, under: 1, cash: 0 };
+            li.setAttribute('data-score', scoreMap[type] !== undefined ? scoreMap[type] : 0);
+            li.innerHTML = `
+                <span>${type === 'crown' ? '<span class="crown-icon">👑</span>' : ''}<span class="editable-text stock-name" contenteditable="true">${type === 'cash' ? 'Cash' : 'New Stock'}</span></span>
+                <div class="val-group">
+                    <span class="weight-val editable-text" oninput="recalculateCharts()" contenteditable="true">5.0%</span>
+                    <span class="ret-val editable-text" oninput="recalculateCharts()" contenteditable="true" ${hideRet}>0.0%</span>
+                    <span class="impact-val impact-zero">0.00%</span>
+                    <span class="rs-val editable-text" contenteditable="true">–</span>
+                    <button class="delete-btn" onclick="removeStock(this)">✖</button>
+                </div>
+            `;
+            ul.appendChild(li);
+            recalculateCharts();
+            li.querySelector('.stock-name').focus();
+        }
+
+        // Initialize Line Charts
+        function initCharts() {
+            const themes = ['wm', 'gm', 'pm'];
+            themes.forEach(theme => {
+                const canvasId = `${theme}NavLineChart`;
+                const ctx = document.getElementById(canvasId);
+                if (!ctx) return;
+
+                const fundColor = theme === 'wm' ? '#be123c' : (theme === 'gm' ? '#008080' : '#cc9900');
+
+                chartInstances[canvasId] = new Chart(ctx, {
+                    type: 'line',
+                    data: {
+                        labels: [],
+                        datasets: [
+                            { label: 'Fund', data: [], borderColor: fundColor, backgroundColor: fundColor + '20', borderWidth: 3, tension: 0.3, fill: false, pointRadius: 2 },
+                            { label: 'Benchmark', data: [], borderColor: '#64748b', borderDash: [5, 5], borderWidth: 2, tension: 0.3, pointRadius: 0 }
+                        ]
+                    },
+                    options: { responsive: true, maintainAspectRatio: false, interaction: { mode: 'index', intersect: false }, plugins: { legend: { position: 'top', labels: { font: { family: 'Plus Jakarta Sans', weight: '600' } } } }, scales: { x: { grid: { display: false } }, y: { grid: { color: '#f1f5f9' } } } }
+                });
+            });
+
+            const commonFont = { family: 'Plus Jakarta Sans', weight: '600' };
+
+            chartInstances['trendImpact'] = new Chart(document.getElementById('trendImpactChart'), {
+                type: 'line',
+                data: { labels: [], datasets: [{ label: 'Overall Alpha %', data: [], borderColor: '#d4a574', backgroundColor: '#d4a57430', fill: true, tension: 0.3, borderWidth: 3 }] },
+                options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } } }
+            });
+
+            chartInstances['trendAlloc'] = new Chart(document.getElementById('trendAllocChart'), {
+                type: 'bar',
+                data: { labels: [], datasets: [
+                    { label: 'Super-Perf.', data: [], backgroundColor: '#be123c' },
+                    { label: 'Performers', data: [], backgroundColor: '#fb7185' },
+                    { label: 'Under-Perf.', data: [], backgroundColor: '#cbd5e1' },
+                    { label: 'Others', data: [], backgroundColor: '#475569' }
+                ]},
+                options: { responsive: true, maintainAspectRatio: false, scales: { x: { stacked: true }, y: { stacked: true, max: 100 } }, plugins: { legend: { position: 'bottom', labels: { font: commonFont } } } }
+            });
+
+            chartInstances['trendWinLoss'] = new Chart(document.getElementById('trendWinLossChart'), {
+                type: 'bar',
+                data: { labels: [], datasets: [
+                    { label: 'Positive Alpha', data: [], backgroundColor: '#10b981' },
+                    { label: 'Negative Alpha', data: [], backgroundColor: '#ef4444' }
+                ]},
+                options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: 'bottom', labels: { font: commonFont } } } }
+            });
+
+            chartInstances['trendStock'] = new Chart(document.getElementById('trendStockChart'), {
+                type: 'line',
+                data: { labels: [], datasets: [{ label: 'Return %', data: [], borderColor: '#0ea5e9', borderWidth: 3, tension: 0.2 }] },
+                options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } } }
+            });
+        }
+
+        // Sort a column's stock-list(s) by allocation weight (desc by default, toggles asc on repeat click)
+        function sortByAlloc(headerEl) {
+            const column = headerEl.closest('.column');
+            if (!column) return;
+
+            const getWt = (li) => {
+                const weightEl = li.querySelector('.weight-val');
+                if (!weightEl) return NaN;
+                if (weightEl.hasAttribute('data-calc-alloc')) {
+                    return parseFloat(weightEl.getAttribute('data-calc-alloc'));
+                }
+                return parseFloat(weightEl.textContent.replace(/[^0-9.-]/g, ''));
+            };
+
+            const nextDir = headerEl.getAttribute('data-sort-dir') === 'desc' ? 'asc' : 'desc';
+            headerEl.setAttribute('data-sort-dir', nextDir);
+            const mult = nextDir === 'desc' ? -1 : 1;
+
+            column.querySelectorAll('.stock-list').forEach(list => {
+                const items = Array.from(list.querySelectorAll('li'));
+                items.sort((a, b) => {
+                    const wa = getWt(a), wb = getWt(b);
+                    if (isNaN(wa) && isNaN(wb)) return 0;
+                    if (isNaN(wa)) return 1;
+                    if (isNaN(wb)) return -1;
+                    return mult * (wa - wb);
+                });
+                items.forEach(li => list.appendChild(li));
+            });
+        }
+
+        // Normalizes a percentage-style text value (e.g. "4.7834%", "0.0478", "12") to exactly 1 decimal place.
+        // Used to enforce consistent Alloc / Return % / Alpha display regardless of source precision (manual entry, Excel import, ledger restore).
+        function formatToOneDecimal(rawText) {
+            if (rawText === null || rawText === undefined) return rawText;
+            const trimmed = String(rawText).trim();
+            if (trimmed === '' || trimmed === '–' || trimmed === '-') return trimmed;
+
+            const hadPercent = trimmed.includes('%');
+            const hadPlus = trimmed.trim().startsWith('+');
+            let num = parseFloat(trimmed.replace(/[^0-9.-]/g, ''));
+            if (isNaN(num)) return trimmed;
+
+            // Treat bare fractions (e.g. 0.0478 with no % sign) as fraction-of-100, matching existing import convention
+            if (!hadPercent && Math.abs(num) < 1 && num !== 0) {
+                num = num * 100;
+            }
+
+            const sign = hadPlus && num > 0 ? '+' : '';
+            return sign + num.toFixed(1) + (hadPercent || true ? '%' : '');
+        }
+
+        // Sweeps all visible Alloc / Return % cells in a slide and rounds their displayed text to 1 decimal,
+        // without touching the hidden data-calc-alloc attribute used for precise math.
+        function normalizeDisplayPrecision(slide) {
+            slide.querySelectorAll('.weight-val').forEach(el => {
+                if (document.activeElement === el) return; // don't reformat while user is actively typing
+                const formatted = formatToOneDecimal(el.textContent);
+                if (formatted !== undefined && el.textContent !== formatted) el.textContent = formatted;
+            });
+            slide.querySelectorAll('.ret-val').forEach(el => {
+                if (document.activeElement === el) return;
+                const formatted = formatToOneDecimal(el.textContent);
+                if (formatted !== undefined && el.textContent !== formatted) el.textContent = formatted;
+            });
+        }
+
+        // Master Calculation Logic & Interactive Chart Drawing
+        function recalculateCharts() {
+            document.querySelectorAll('.slide-container').forEach(slide => {
+                const benchInput = slide.querySelector('.fund-benchmark-input');
+                if(!benchInput) return;
+
+                const benchReturn = parseFloat(benchInput.value) || 0;
+                normalizeDisplayPrecision(slide);
+                let allStocksRanked = []; 
+                let grandTotalImpact = 0;
+                
+                const processList = (listSelector) => {
+                    const list = slide.querySelector(listSelector);
+                    if (!list) return { impactSum: 0, allocSum: 0, count: 0 };
+                    
+                    let impactSum = 0; let allocSum = 0; let count = 0;
+
+                    list.querySelectorAll('li').forEach(li => {
+                        const name = li.querySelector('.stock-name').textContent;
+                        const weightEl = li.querySelector('.weight-val');
+                        
+                        // If user is actively typing in this specific allocation field, drop the background calc value
+                        if (document.activeElement === weightEl) {
+                            weightEl.removeAttribute('data-calc-alloc');
+                        }
+
+                        let wtVal;
+                        if (weightEl.hasAttribute('data-calc-alloc')) {
+                            wtVal = parseFloat(weightEl.getAttribute('data-calc-alloc'));
+                        } else {
+                            wtVal = parseFloat(weightEl.textContent.replace(/[^0-9.-]/g, ''));
+                        }
+
+                        let retVal = parseFloat(li.querySelector('.ret-val').textContent.replace(/[^0-9.-]/g, ''));
+                        const impactEl = li.querySelector('.impact-val');
+
+                        if (!isNaN(wtVal) && !isNaN(retVal)) {
+                            count++; allocSum += wtVal;
+                            let impact = (retVal - benchReturn) * (wtVal / 100);
+                            impactSum += impact;
+
+                            let sign = impact > 0 ? '+' : '';
+                            impactEl.innerText = sign + impact.toFixed(1) + '%';
+                            
+                            impactEl.className = 'impact-val';
+                            if (impact > 0) impactEl.classList.add('impact-green');
+                            else if (impact < 0) impactEl.classList.add('impact-red');
+                            else impactEl.classList.add('impact-zero');
+
+                            allStocksRanked.push({ name: name, impact: impact });
+                        }
+                    });
+                    return { impactSum, allocSum, count };
+                };
+
+                // COLUMN 1: SUPER-PERFORMERS (Crown & Add Unified)
+                let superData = processList('.list-crown-add');
+                
+                if (slide.querySelector('.super-count')) slide.querySelector('.super-count').innerText = `(${superData.count})`;
+                
+                const superTotEl = slide.querySelector('.super-total');
+                if(superTotEl) {
+                    superTotEl.innerText = (superData.impactSum > 0 ? '+' : '') + superData.impactSum.toFixed(2) + '%';
+                    superTotEl.style.color = superData.impactSum >= 0 ? 'var(--positive-green)' : 'var(--negative-red)';
+                }
+                grandTotalImpact += superData.impactSum;
+
+                // COLUMN 2: PERFORMERS (Hold)
+                let holdData = processList('.list-hold');
+                let perfImpactSum = holdData.impactSum;
+                let perfAllocSum = holdData.allocSum;
+                
+                if (slide.querySelector('.perf-count')) slide.querySelector('.perf-count').innerText = `(${holdData.count})`;
+                
+                const perfTotEl = slide.querySelector('.perf-total');
+                if(perfTotEl) {
+                    perfTotEl.innerText = (perfImpactSum > 0 ? '+' : '') + perfImpactSum.toFixed(2) + '%';
+                    perfTotEl.style.color = perfImpactSum >= 0 ? 'var(--positive-green)' : 'var(--negative-red)';
+                }
+                grandTotalImpact += perfImpactSum;
+
+                // COLUMN 3: OTHERS (Cash)
+                let cashData = processList('.list-cash');
+                const cashTotEl = slide.querySelector('.cash-total');
+                if(cashTotEl) {
+                    cashTotEl.innerText = (cashData.impactSum > 0 ? '+' : '') + cashData.impactSum.toFixed(2) + '%';
+                    cashTotEl.style.color = cashData.impactSum >= 0 ? 'var(--positive-green)' : 'var(--negative-red)';
+                }
+                grandTotalImpact += cashData.impactSum;
+
+                // COLUMN 3: UNDER-PERFORMERS (Replace + Exit)
+                let replaceData = processList('.list-replace');
+                let exitData = processList('.list-exit');
+                let underImpactSum = replaceData.impactSum + exitData.impactSum;
+                let underAllocSum = replaceData.allocSum + exitData.allocSum;
+                
+                if (slide.querySelector('.under-count')) slide.querySelector('.under-count').innerText = `(${replaceData.count + exitData.count})`;
+                if (slide.querySelector('.cash-count')) slide.querySelector('.cash-count').innerText = `(${cashData.count})`;
+                
+                const underTotEl = slide.querySelector('.under-total');
+                if(underTotEl) {
+                    underTotEl.innerText = (underImpactSum > 0 ? '+' : '') + underImpactSum.toFixed(2) + '%';
+                    underTotEl.style.color = underImpactSum >= 0 ? 'var(--positive-green)' : 'var(--negative-red)';
+                }
+                grandTotalImpact += underImpactSum;
+
+                // Allocation held in stocks ranked EM <= 150 (cash and blank ranks excluded)
+                let lowAlloc = 0, lowCount = 0;
+                slide.querySelectorAll('.stock-list:not(.list-cash) li').forEach(li => {
+                    const rsEl = li.querySelector('.rs-val');
+                    if (!rsEl) return;
+                    const rank = parseFloat(rsEl.textContent.replace(/[^0-9.]/g, ''));
+                    if (isNaN(rank) || rank > 150) return;
+                    const wEl = li.querySelector('.weight-val');
+                    const w = wEl.hasAttribute('data-calc-alloc')
+                        ? parseFloat(wEl.getAttribute('data-calc-alloc'))
+                        : parseFloat(wEl.textContent.replace(/[^0-9.-]/g, ''));
+                    if (isNaN(w)) return;
+                    lowAlloc += w; lowCount++;
+                });
+                const lowValEl = slide.querySelector('.emrank-val');
+                const lowSubEl = slide.querySelector('.emrank-sub');
+                if (lowValEl) lowValEl.innerText = lowAlloc.toFixed(1) + '%';
+                if (lowSubEl) lowSubEl.innerText = 'across ' + lowCount + (lowCount === 1 ? ' stock' : ' stocks');
+
+                const priEcho = slide.querySelector('.pri-echo');
+                if (priEcho) priEcho.innerText = benchReturn;
+
+                // Update Grand Total Badge
+                const isWM = slide.classList.contains('wm-theme');
+                const isGM = slide.classList.contains('gm-theme');
+                const grandClass = isWM ? '.wm-grand-total' : (isGM ? '.gm-grand-total' : '.pm-grand-total');
+                const grandBadge = slide.querySelector(grandClass);
+                if(grandBadge) {
+                    let gSign = grandTotalImpact > 0 ? '+' : '';
+                    grandBadge.innerText = gSign + grandTotalImpact.toFixed(2) + '%';
+                    grandBadge.style.backgroundColor = grandTotalImpact >= 0 ? 'var(--positive-green-bg)' : 'var(--negative-red-bg)';
+                    grandBadge.style.color = grandTotalImpact >= 0 ? 'var(--positive-green)' : 'var(--negative-red)';
+                }
+
+                // Chart.js Pie Chart Logic (4 categories)
+                let totalAlloc = superData.allocSum + perfAllocSum + underAllocSum + cashData.allocSum;
+                if (totalAlloc > 0) {
+                    let superPctNorm = (superData.allocSum / totalAlloc) * 100;
+                    let perfPctNorm = (perfAllocSum / totalAlloc) * 100;
+                    let underPctNorm = (underAllocSum / totalAlloc) * 100;
+                    let cashPctNorm = (cashData.allocSum / totalAlloc) * 100;
+                    
+                    if(slide.querySelector('.super-pct')) slide.querySelector('.super-pct').innerText = superPctNorm.toFixed(1) + '%';
+                    if(slide.querySelector('.perf-pct')) slide.querySelector('.perf-pct').innerText = perfPctNorm.toFixed(1) + '%';
+                    if(slide.querySelector('.under-pct')) slide.querySelector('.under-pct').innerText = underPctNorm.toFixed(1) + '%';
+                    if(slide.querySelector('.cash-pct')) slide.querySelector('.cash-pct').innerText = cashPctNorm.toFixed(1) + '%';
+                    
+                    const cSuper = isWM ? '#be123c' : (isGM ? '#008080' : '#cc9900');
+                    const cPerf = isWM ? '#fb7185' : (isGM ? '#4db6ac' : '#e6bc22'); 
+                    const cUnder = '#cbd5e1';
+                    const cCash = '#475569';
+                    
+                    const canvasId = isWM ? 'wmPieChart' : (isGM ? 'gmPieChart' : 'pmPieChart');
+                    const chartCanvas = document.getElementById(canvasId);
+                    
+                    if (chartCanvas) {
+                        if (chartInstances[canvasId]) {
+                            chartInstances[canvasId].data.datasets[0].data = [superPctNorm, perfPctNorm, underPctNorm, cashPctNorm];
+                            chartInstances[canvasId].update();
+                        } else {
+                            chartInstances[canvasId] = new Chart(chartCanvas, {
+                                type: 'doughnut',
+                                data: {
+                                    labels: ['Super-Perf.', 'Performers', 'Under-Perf.', 'Others'],
+                                    datasets: [{ data: [superPctNorm, perfPctNorm, underPctNorm, cashPctNorm], backgroundColor: [cSuper, cPerf, cUnder, cCash], borderWidth: 2, borderColor: '#ffffff', hoverOffset: 4 }]
+                                },
+                                options: { responsive: true, maintainAspectRatio: false, cutout: '65%', plugins: { legend: { display: false }, tooltip: { padding: 10, cornerRadius: 6 } }, animation: { animateScale: true } }
+                            });
+                        }
+                    }
+                } else {
+                    if(slide.querySelector('.super-pct')) slide.querySelector('.super-pct').innerText = '0.0%';
+                    if(slide.querySelector('.perf-pct')) slide.querySelector('.perf-pct').innerText = '0.0%';
+                    if(slide.querySelector('.under-pct')) slide.querySelector('.under-pct').innerText = '0.0%';
+                    if(slide.querySelector('.cash-pct')) slide.querySelector('.cash-pct').innerText = '0.0%';
+                }
+
+                // Auto-Sort Top 3 / Worst 3 (includes cash)
+                allStocksRanked.sort((a, b) => b.impact - a.impact);
+                
+                const topListEl = slide.querySelector('.auto-top-list');
+                const worstListEl = slide.querySelector('.auto-worst-list');
+                if(topListEl && worstListEl) {
+                    topListEl.innerHTML = ''; worstListEl.innerHTML = '';
+                    let top3 = allStocksRanked.slice(0, 3);
+                    top3.forEach(stock => {
+                        let sign = stock.impact > 0 ? '+' : '';
+                        let colorClass = stock.impact >= 0 ? 'impact-green' : 'impact-red';
+                        topListEl.innerHTML += `<li><span>${esc(stock.name)}</span> <span class="impact-val ${colorClass}">${sign}${stock.impact.toFixed(2)}%</span></li>`;
+                    });
+
+                    let worst3 = allStocksRanked.slice(-3).reverse(); 
+                    worst3.forEach(stock => {
+                        let sign = stock.impact > 0 ? '+' : '';
+                        let colorClass = stock.impact >= 0 ? 'impact-green' : 'impact-red';
+                        worstListEl.innerHTML += `<li><span>${esc(stock.name)}</span> <span class="impact-val ${colorClass}">${sign}${stock.impact.toFixed(2)}%</span></li>`;
+                    });
+                }
+            });
+        }
+        
+        // Colors Fund MTD against Benchmark MTD (TRI) and derives the Alpha chip.
+        // Must be re-run after ANY programmatic value write (sync, ledger restore, excel import):
+        // writing textContent does not fire oninput, which is what left stale colors behind before.
+        function colorizeMtd() {
+            document.querySelectorAll('.slide-container').forEach(slide => {
+                const fEl = slide.querySelector('[data-mtd="fund"]');
+                const bEl = slide.querySelector('[data-mtd="bench"]');
+                const aEl = slide.querySelector('[data-mtd="alpha"]');
+                if (!fEl || !bEl || !aEl) return;
+
+                const fundVal = parseFloat(fEl.textContent.replace(/[^\d.-]/g, ''));
+                const benchVal = parseFloat(bEl.textContent.replace(/[^\d.-]/g, ''));
+                if (isNaN(fundVal) || isNaN(benchVal)) {
+                    fEl.style.color = 'var(--primary-navy)';
+                    aEl.innerText = '–';
+                    aEl.style.color = 'var(--text-secondary)';
+                    aEl.style.background = 'transparent';
+                    return;
+                }
+
+                const diff = fundVal - benchVal;
+                const color = diff > 0 ? 'var(--positive-green)' : (diff < 0 ? 'var(--negative-red)' : 'var(--primary-navy)');
+                fEl.style.color = color;
+                aEl.innerText = (diff > 0 ? '+' : '') + diff.toFixed(2) + '%';
+                aEl.style.color = color;
+                aEl.style.background = diff > 0 ? 'var(--positive-green-bg)' : (diff < 0 ? 'var(--negative-red-bg)' : 'var(--neutral-100)');
+            });
+        }
+
+        // Alias so existing call sites (sync, ledger import) remain valid.
+        function colorizeAllXirr() { colorizeMtd(); }
+
+        // Mirrors a Settings-modal PRI value onto the matching slide's hidden alpha-basis input.
+        function syncPri(input) {
+            const slide = document.querySelector('.' + input.getAttribute('data-fund'));
+            if (!slide) return;
+            const target = slide.querySelector('.fund-benchmark-input');
+            if (target) { target.value = input.value; recalculateCharts(); }
+            // Kept: on the live slides it is saved once typing stops; on a loaded snapshot, with Save.
+            const fund = input.getAttribute('data-fund').split('-')[0];
+            if (viewing) { markDirty(); return; }
+            clearTimeout(priTimers[fund]);
+            priTimers[fund] = setTimeout(() => persistLive(fund), 700);
+        }
+        const priTimers = {};
+
+        // Pushes current slide PRI values back into the Settings modal inputs.
+        function refreshPriMirrors() {
+            document.querySelectorAll('.pri-mirror').forEach(inp => {
+                const slide = document.querySelector('.' + inp.getAttribute('data-fund'));
+                if (!slide) return;
+                const src = slide.querySelector('.fund-benchmark-input');
+                if (src) inp.value = src.value;
+            });
+        }
+
+        // === HISTORICAL TRENDS LOGIC ===
+        function renderTrends() {
+            const fundKey = document.getElementById('trendsFundSelector').value;
+            const sortedLedger = [...ledgerData].sort((a, b) => new Date(a.date) - new Date(b.date));
+
+            const labels = [];
+            const grandImpacts = [];
+            const allocSuper = [], allocPerf = [], allocUnder = [], allocCash = [];
+            const winCount = [], lossCount = [];
+            stockHistoryGlobal = {};
+
+            const fundColors = {
+                'wm': { super: '#be123c', perf: '#fb7185' },
+                'gm': { super: '#008080', perf: '#4db6ac' },
+                'pm': { super: '#cc9900', perf: '#e6bc22' }
+            };
+
+            sortedLedger.forEach(snap => {
+                const fData = snap[fundKey];
+                if (!fData) return;
+                
+                labels.push(`${snap.type[0]}: ${snap.date.substring(5)}`);
+
+                let gImp = 0, aSup = 0, aPerf = 0, aUnd = 0, aCsh = 0, wCount = 0, lCount = 0;
+                let bRet = parseFloat(fData.benchmark) || 0;
+
+                (fData.stocks || []).forEach(st => {
+                    let w;
+                    if (st.calcAlloc !== undefined && st.calcAlloc !== null && st.calcAlloc !== "") {
+                        w = parseFloat(st.calcAlloc);
+                    } else {
+                        w = parseFloat(String(st.alloc).replace(/[^0-9.-]/g,'')) || 0;
+                    }
+                    let r = parseFloat(String(st.ret).replace(/[^0-9.-]/g,'')) || 0;
+                    let imp = (r - bRet) * (w / 100);
+                    gImp += imp;
+
+                    if (st.isCash || st.name.toLowerCase() === 'cash' || st.name.toLowerCase() === 'cahs') {
+                        aCsh += w;
+                    } else if (st.isCrown || st.score === 3) {
+                        aSup += w; // Super (Crown + Add)
+                    } else if (st.score === 2) {
+                        aPerf += w; // Perf (Hold)
+                    } else {
+                        aUnd += w; // Under (Replace + Exit)
+                    }
+
+                    if (imp > 0) wCount++;
+                    else if (imp < 0) lCount++;
+
+                    if (!stockHistoryGlobal[st.name]) stockHistoryGlobal[st.name] = { labels: [], returns: [] };
+                    stockHistoryGlobal[st.name].labels.push(`${snap.type[0]}: ${snap.date.substring(5)}`);
+                    stockHistoryGlobal[st.name].returns.push(r);
+                });
+
+                grandImpacts.push(gImp);
+                let totA = aSup + aPerf + aUnd + aCsh;
+                allocSuper.push(totA ? (aSup/totA)*100 : 0);
+                allocPerf.push(totA ? (aPerf/totA)*100 : 0);
+                allocUnder.push(totA ? (aUnd/totA)*100 : 0);
+                allocCash.push(totA ? (aCsh/totA)*100 : 0);
+
+                winCount.push(wCount);
+                lossCount.push(lCount);
+            });
+
+            chartInstances['trendImpact'].data.labels = labels;
+            chartInstances['trendImpact'].data.datasets[0].data = grandImpacts;
+            chartInstances['trendImpact'].update();
+
+            chartInstances['trendAlloc'].data.labels = labels;
+            chartInstances['trendAlloc'].data.datasets[0].data = allocSuper;
+            chartInstances['trendAlloc'].data.datasets[0].backgroundColor = fundColors[fundKey].super;
+            chartInstances['trendAlloc'].data.datasets[1].data = allocPerf;
+            chartInstances['trendAlloc'].data.datasets[1].backgroundColor = fundColors[fundKey].perf;
+            chartInstances['trendAlloc'].data.datasets[2].data = allocUnder;
+            chartInstances['trendAlloc'].data.datasets[3].data = allocCash;
+            chartInstances['trendAlloc'].update();
+
+            chartInstances['trendWinLoss'].data.labels = labels;
+            chartInstances['trendWinLoss'].data.datasets[0].data = winCount;
+            chartInstances['trendWinLoss'].data.datasets[1].data = lossCount;
+            chartInstances['trendWinLoss'].update();
+
+            const stockSelect = document.getElementById('trendsStockSelector');
+            const prevSelected = stockSelect.value;
+            stockSelect.innerHTML = '<option value="">-- Select a Stock --</option>';
+            
+            Object.keys(stockHistoryGlobal).sort().forEach(s => {
+                const opt = document.createElement('option');
+                opt.value = s; opt.textContent = s;
+                stockSelect.appendChild(opt);
+            });
+            
+            if (stockHistoryGlobal[prevSelected]) stockSelect.value = prevSelected;
+            updateStockTrend();
+        }
+
+        function updateStockTrend() {
+            const stock = document.getElementById('trendsStockSelector').value;
+            const chart = chartInstances['trendStock'];
+            if (!stock || !stockHistoryGlobal[stock]) {
+                chart.data.labels = [];
+                chart.data.datasets[0].data = [];
+                chart.update();
+                return;
+            }
+            chart.data.labels = stockHistoryGlobal[stock].labels;
+            chart.data.datasets[0].data = stockHistoryGlobal[stock].returns;
+            chart.update();
+        }
+
+        // === LIVE GOOGLE SHEETS SYNC ===
+        // Visible, dismissable notice. Failures used to only reach console.error.
+        function showToast(kind, title, msg, ttl) {
+            const stack = document.getElementById('toastStack');
+            if (!stack) return;
+            const el = document.createElement('div');
+            el.className = 'toast is-' + kind;
+            el.innerHTML = '<span class="toast-icon">' + (kind === 'error' ? '⚠️' : kind === 'info' ? 'ℹ️' : '✅') + '</span>' +
+                '<div class="toast-body"><div class="toast-title"></div><div class="toast-msg"></div></div>' +
+                '<button class="toast-close" aria-label="Dismiss">✕</button>';
+            el.querySelector('.toast-title').textContent = title;
+            el.querySelector('.toast-msg').textContent = msg;
+            const kill = () => { if (el.parentNode) el.remove(); };
+            el.querySelector('.toast-close').onclick = kill;
+            stack.appendChild(el);
+            setTimeout(kill, ttl || (kind === 'error' ? 9000 : 4000));
+        }
+
+        // The server reads the sheets (no CORS proxy: the data goes from Google to the app only).
+        // If the server can't reach Google at all, this browser reads the sheet and hands it over.
+        async function syncFromGoogleSheets() {
+            const urls = FR.urls || {};
+            if(!urls.wm && !urls.gm && !urls.pm) {
+                showToast('error', 'No sheet links', 'Please set your Google Sheet CSV URLs in the Settings first.');
+                openModal('settingsModal');
+                return;
+            }
+            if (!leaveView()) return;
+
+            const syncBtn = document.getElementById('syncBtn');
+            syncBtn.innerHTML = "⏳ Syncing...";
+            syncBtn.disabled = true;
+
+            const syncErrors = [];
+            let syncOk = 0;
+            const r = await api('POST', FR.api.sync);
+            if (!r.ok) {
+                syncErrors.push(r.data.error || 'Sync failed.');
+            } else {
+                for (const f of FUNDS) {
+                    const res = (r.data.results || {})[f];
+                    if (!res) continue;
+                    if (res.ok) { syncOk++; continue; }
+                    if (res.network) {
+                        const viaBrowser = await syncInBrowser(f, urls[f]);
+                        if (viaBrowser === true) { syncOk++; continue; }
+                        syncErrors.push(f.toUpperCase() + ': ' + viaBrowser);
+                    } else {
+                        syncErrors.push(f.toUpperCase() + ': ' + res.error);
+                    }
+                }
+                const st = await api('GET', FR.api.state);
+                applyState(st.ok ? st.data : r.data);
+            }
+
+            syncBtn.innerHTML = "🔄 Sync Live Data";
+            syncBtn.disabled = false;
+
+            if (syncErrors.length) {
+                showToast('error', syncErrors.length === 1 ? 'Sync failed for 1 fund' : 'Sync failed for ' + syncErrors.length + ' funds',
+                    syncErrors.join('  ·  ') + '  —  check the sheet is published to the web as CSV.');
+            }
+            if (syncOk) showToast('success', 'Synced ' + syncOk + (syncOk === 1 ? ' fund' : ' funds'), 'Live data pulled from Google Sheets.');
+        }
+
+        async function syncInBrowser(fund, url) {
+            let text;
+            try {
+                const res = await fetch(url);
+                if (!res.ok) return 'HTTP error ' + res.status;
+                text = await res.text();
+            } catch (e) {
+                return 'Google Sheets could not be reached from the app or this browser.';
+            }
+            const head = text.trim().toLowerCase();
+            if (head.startsWith('<!doctype html') || head.startsWith('<html')) return 'URL returned a Webpage, not a CSV.';
+            const r = await api('POST', apiUrl('rows', fund), { csv: text, save: true, synced: true });
+            return r.ok ? true : (r.data.error || 'The sheet could not be read.');
+        }
+
+        // Fresh server state onto the page (after a sync): the live slides, the ledger, the status line.
+        function applyState(st) {
+            if (!st || !st.current) return;
+            FR.current = st.current; FR.versions = st.versions; FR.sync = st.sync;
+            if (st.snapshots) ledgerData = st.snapshots;
+            showLive();
+        }
+
+        // === WHAT THE SLIDES SHOW: live or a saved snapshot ===
+        function showLive() {
+            viewing = null; dirty = false;
+            FUNDS.forEach(f => loadFundState(THEME[f], FR.current[f]));
+            FUNDS.forEach(f => base[f] = extractFundState(THEME[f]));
+            renderBanner();
+            if (trendsActive()) renderTrends();
+        }
+
+        // Before the slides change: keep edits on the live slides, and ask before dropping unsaved snapshot edits.
+        function leaveView() {
+            if (isEditMode) toggleEditMode();
+            if (viewing && dirty) return confirm('Discard the unsaved changes to this snapshot?');
+            return true;
+        }
+
+        function backToLive() {
+            if (!leaveView()) return;
+            showLive();
+        }
+
+        function renderBanner() {
+            const banner = document.getElementById('viewBanner'), status = document.getElementById('statusLine');
+            if (viewing) {
+                document.getElementById('viewLabel').textContent = `📓 ${viewing.type} · ${fmtDay(viewing.date)}`;
+                document.getElementById('viewDirty').textContent = !viewing.id ? 'Deleted · unsaved' : dirty ? 'Unsaved' : '';
+                banner.classList.add('active');
+                status.style.display = 'none';
+                return;
+            }
+            banner.classList.remove('active');
+            status.style.display = '';
+            if (FR.standalone) {
+                status.innerHTML = `<span class="status-dot"></span>Exported ${esc(fmtStamp(FR.exported_at))}${FR.view ? ' · 📓 ' + esc(FR.view) : ''}`;
+                status.title = 'A copy saved from the app';
+                return;
+            }
+            const sync = FR.sync || {};
+            const failed = FUNDS.filter(f => sync[f] && sync[f].error);
+            const times = FUNDS.map(f => sync[f] && sync[f].synced_at).filter(Boolean).sort();
+            if (failed.length && !IS_PUBLIC) {
+                status.innerHTML = `<span class="status-dot warn"></span>${esc(failed.map(f => f.toUpperCase()).join(', '))} sync failed`;
+                status.title = failed.map(f => f.toUpperCase() + ': ' + sync[f].error).join('\n');
+            } else if (times.length) {
+                status.innerHTML = `<span class="status-dot"></span>Live · ${esc(fmtStamp(times[times.length - 1]))}`;
+                status.title = 'Last synced from Google Sheets';
+            } else {
+                status.innerHTML = '';
+            }
+        }
+
+        // === LEDGER SYSTEM ===
+        function extractFundState(themeClass) {
+            const slide = document.querySelector('.' + themeClass);
+            if(!slide) return null;
+
+            const benchmark = slide.querySelector('.fund-benchmark-input').value;
+            const titleDate = slide.querySelector('.header .date').textContent.trim();
+            const title = slide.querySelector('.header h1').textContent.trim();
+
+            const xirr = {};
+            const fMtd = slide.querySelector('[data-mtd="fund"]');
+            const bMtd = slide.querySelector('[data-mtd="bench"]');
+            if (fMtd) xirr.fund_mtd = fMtd.textContent.trim();
+            if (bMtd) xirr.bench_mtd = bMtd.textContent.trim();
+
+            const canvasId = themeClass.split('-')[0] + 'NavLineChart';
+            const chart = chartInstances[canvasId];
+            const navDates = chart ? [...chart.data.labels] : [];
+            const fundNavs = chart ? [...chart.data.datasets[0].data] : [];
+            const benchNavs = chart ? [...chart.data.datasets[1].data] : [];
+
+            const stocks = [];
+            slide.querySelectorAll('.stock-list li').forEach(li => {
+                const name = li.querySelector('.stock-name').textContent;
+                const allocEl = li.querySelector('.weight-val');
+                const alloc = allocEl.textContent;
+                const calcAlloc = allocEl.getAttribute('data-calc-alloc');
+                const ret = li.querySelector('.ret-val').textContent;
+                const rsRank = li.querySelector('.rs-val') ? li.querySelector('.rs-val').textContent.trim() : '';
+
+                const isCash = !!li.closest('.list-cash');
+                const isCrown = !!li.querySelector('.crown-icon');
+                let score;
+                if (li.hasAttribute('data-score')) score = parseInt(li.getAttribute('data-score'), 10);
+                else if (li.closest('.list-crown-add')) score = 3;
+                else if (li.closest('.list-hold')) score = 2;
+                else if (li.closest('.list-replace')) score = 1;
+                else score = 0;
+                if (isNaN(score)) score = 0;
+
+                stocks.push({ name, alloc, calcAlloc, ret, rsRank, score, isCrown, isCash });
+            });
+
+            const textEntries = Array.from(slide.querySelectorAll('.text-entry .editable-text')).map(el => el.textContent);
+
+            return { benchmark, titleDate, title, xirr, navDates, fundNavs, benchNavs, stocks, textEntries };
+        }
+
+        function loadFundState(themeClass, state) {
+            const slide = document.querySelector('.' + themeClass);
+            if (!slide) return;
+            state = state || emptyState(themeClass.split('-')[0]);
+
+            slide.querySelector('.fund-benchmark-input').value = state.benchmark ?? '0';
+            slide.querySelector('.header .date').textContent = state.titleDate || 'Monthly Review';
+            if (state.title) slide.querySelector('.header h1').textContent = state.title;
+
+            const xirr = state.xirr || {};
+            const fMtd = slide.querySelector('[data-mtd="fund"]');
+            const bMtd = slide.querySelector('[data-mtd="bench"]');
+            if (fMtd) fMtd.textContent = xirr.fund_mtd || '0.00%';
+            if (bMtd) bMtd.textContent = xirr.bench_mtd || '0.00%';
+
+            const canvasId = themeClass.split('-')[0] + 'NavLineChart';
+            if(chartInstances[canvasId]) {
+                chartInstances[canvasId].data.labels = [...(state.navDates || [])];
+                chartInstances[canvasId].data.datasets[0].data = [...(state.fundNavs || [])];
+                chartInstances[canvasId].data.datasets[1].data = [...(state.benchNavs || [])];
+                chartInstances[canvasId].update();
+            }
+
+            ['.list-crown-add', '.list-hold', '.list-replace', '.list-cash'].forEach(sel => {
+                let el = slide.querySelector(sel);
+                if(el) el.innerHTML = '';
+            });
+
+            (state.stocks || []).forEach(stock => {
+                // Super-Perf. = crowns only. Performers = Add (score 3, no crown) + Hold (score 2).
+                // Under-Perf. = one merged list of Replace (1) and Exit (0).
+                const name = String(stock.name ?? '');
+                let targetListSelector = '.list-replace';
+                if (stock.isCash || name.toLowerCase() === 'cash' || name.toLowerCase() === 'cahs') {
+                    targetListSelector = '.list-cash';
+                }
+                else if (stock.isCrown) targetListSelector = '.list-crown-add';
+                else if (stock.score === 3 || stock.score === 2) targetListSelector = '.list-hold';
+
+                const hideRet = targetListSelector === '.list-cash' ? 'style="visibility: hidden;"' : '';
+                const calcAttr = stock.calcAlloc !== undefined && stock.calcAlloc !== null && stock.calcAlloc !== '' ? `data-calc-alloc="${esc(stock.calcAlloc)}"` : '';
+                const rs = stock.rsRank !== undefined && stock.rsRank !== null && stock.rsRank !== '' ? stock.rsRank : '–';
+
+                const li = document.createElement('li');
+                li.setAttribute('data-score', targetListSelector === '.list-cash' ? 0 : (stock.score !== undefined && stock.score !== null ? stock.score : 0));
+                li.innerHTML = `
+                    <span>${stock.isCrown && targetListSelector !== '.list-cash' ? '<span class="crown-icon">👑</span>' : ''}<span class="editable-text stock-name">${esc(name)}</span></span>
+                    <div class="val-group">
+                        <span class="weight-val editable-text" oninput="recalculateCharts()" ${calcAttr}>${esc(stock.alloc)}</span>
+                        <span class="ret-val editable-text" oninput="recalculateCharts()" ${hideRet}>${esc(stock.ret)}</span>
+                        <span class="impact-val impact-zero">0.00%</span>
+                        <span class="rs-val editable-text">${esc(rs)}</span>
+                        <button class="delete-btn" onclick="removeStock(this)">✖</button>
+                    </div>
+                `;
+                slide.querySelector(targetListSelector).appendChild(li);
+            });
+
+            if (isEditMode) {
+                slide.querySelectorAll('.editable-text').forEach(el => el.setAttribute('contenteditable', 'true'));
+            }
+
+            // Programmatic writes above do not fire oninput -- recolor and recompute explicitly.
+            colorizeMtd();
+            recalculateCharts();
+            refreshPriMirrors();
+        }
+
+        // Save the slides as a snapshot dated in the Ledger's date box (any past date: backdating).
+        async function saveSnapshot(type) {
+            const date = document.getElementById('ledgerDate').value;
+            if (!date) { showToast('error', 'Pick a date first', ''); return; }
+            if (isEditMode) toggleEditMode();
+            const body = { date, type };
+            FUNDS.forEach(f => body[f] = extractFundState(THEME[f]));
+            let r = await api('POST', FR.api.snapshots, body);
+            if (r.status === 409 && r.data.error === 'exists') {
+                if (!confirm(`A ${type} snapshot for ${fmtDay(date)} is already saved. Replace it?`)) return;
+                body.replace = true;
+                r = await api('POST', FR.api.snapshots, body);
+            }
+            if (!r.ok) { showToast('error', 'Not saved', r.data.error || 'Try again.'); return; }
+            ledgerData = r.data.snapshots;
+            if (viewing) {
+                viewing = { id: r.data.id, date, type };
+                FUNDS.forEach(f => base[f] = extractFundState(THEME[f]));
+                dirty = false;
+                renderBanner();
+            }
+            renderLedger();
+            if (trendsActive()) renderTrends();
+            showToast('success', 'Saved as ' + type, fmtDay(date));
+        }
+
+        function renderLedger() {
+            const list = document.getElementById('ledgerListUI');
+            list.innerHTML = '';
+            ledgerData.forEach(snap => {
+                const li = document.createElement('li');
+                li.className = 'ledger-item' + (viewing && viewing.id === snap.id ? ' current' : '');
+                const src = snap.source === 'auto' ? 'Auto' : snap.source === 'import' ? 'Imported' : 'Manual';
+                li.innerHTML = `
+                    <div class="ledger-info">
+                        <span class="ledger-tag ${snap.type.toLowerCase()}">${esc(snap.type)}</span>
+                        <span class="ledger-date">${esc(snap.date)}</span>
+                        <span class="ledger-sub">${src}${snap.note ? ' · ⚠️' : ''}</span>
+                    </div>
+                    <div class="ledger-btns">
+                        <button class="btn btn-outline" style="font-size: 11px; padding: 6px 12px;" data-load="${snap.id}">Load</button>
+                        ${IS_PUBLIC ? '' : `<button class="btn btn-outline btn-del" data-del="${snap.id}" title="Delete">✖</button>`}
+                    </div>
+                `;
+                li.querySelector('.ledger-sub').title = `Saved ${fmtStamp(snap.saved_at)}${snap.saved_by && snap.saved_by !== 'auto' ? ' by ' + snap.saved_by : ''}${snap.note ? ' — ' + snap.note : ''}`;
+                list.appendChild(li);
+            });
+            if(ledgerData.length === 0) list.innerHTML = '<li style="text-align:center; padding: 20px; color: #64748b;">No snapshots saved yet.</li>';
+        }
+
+        async function loadSnapshot(id) {
+            if (!leaveView()) return;
+            let snap = FR.full && FR.full[String(id)];      // an exported file carries every snapshot
+            if (!snap) {
+                const r = await api('GET', snapUrl(id));
+                if (!r.ok) { showToast('error', 'Could not load the snapshot', r.data.error || 'Try again.'); return; }
+                snap = r.data;
+            }
+            FUNDS.forEach(f => loadFundState(THEME[f], snap[f]));
+            FUNDS.forEach(f => base[f] = extractFundState(THEME[f]));
+            viewing = { id: snap.id, date: snap.date, type: snap.type };
+            dirty = false;
+
+            colorizeAllXirr();
+            recalculateCharts();
+            renderBanner();
+            closeModal('ledgerModal');
+        }
+
+        async function deleteSnapshot(id) {
+            const snap = ledgerData.find(s => s.id === id);
+            if (!snap || !confirm(`Delete the ${snap.type} snapshot of ${fmtDay(snap.date)}? This can't be undone.`)) return;
+            const r = await api('DELETE', snapUrl(id));
+            if (!r.ok) { showToast('error', 'Not deleted', r.data.error || 'Try again.'); return; }
+            ledgerData = r.data.snapshots;
+            // Still showing it: keep its data on screen, so it can be corrected and saved again.
+            if (viewing && viewing.id === id) { viewing = { id: null, date: viewing.date, type: viewing.type }; dirty = true; renderBanner(); }
+            renderLedger();
+            if (trendsActive()) renderTrends();
+        }
+
+        // Export HTML: what is on screen (live or a loaded snapshot, edits included) plus the whole
+        // ledger, as one file that opens on its own: tabs, Trends, loading snapshots, PDF.
+        async function saveHTML() {
+            if (isEditMode) toggleEditMode();
+            const btn = document.getElementById('saveBtn');
+            const original = btn.innerHTML;
+            btn.innerHTML = '⏳ EXPORTING...';
+            btn.disabled = true;
+            const body = { view: viewing ? `${viewing.type} · ${fmtDay(viewing.date)}` : null };
+            FUNDS.forEach(f => body[f] = extractFundState(THEME[f]));
+            try {
+                const res = await fetch(FR.api.export_html, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+                if (!res.ok || !(res.headers.get('content-type') || '').includes('text/html') || res.redirected) throw new Error('Export failed: reload the page and try again.');
+                const blob = await res.blob();
+                const a = document.createElement('a');
+                a.href = URL.createObjectURL(blob);
+                a.download = `TRM_PMS_Dashboard_${todayIso()}.html`;
+                document.body.appendChild(a);
+                a.click();
+                document.body.removeChild(a);
+            } catch (e) {
+                showToast('error', 'HTML not exported', e.message);
+            }
+            btn.innerHTML = original;
+            btn.disabled = false;
+        }
+
+        function exportLedger() {
+            window.location.href = FR.api.export;
+        }
+
+        function importLedger(event) {
+            const file = event.target.files[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = async function(e) {
+                let imported;
+                try { imported = JSON.parse(e.target.result); } catch (err) { showToast('error', 'Invalid JSON file.', file.name); return; }
+                const r = await api('POST', FR.api.import, imported);
+                if (!r.ok) { showToast('error', 'Not imported', r.data.error || 'Try again.'); return; }
+                ledgerData = r.data.snapshots;
+                renderLedger();
+                if (trendsActive()) renderTrends();
+                const s = r.data.summary;
+                const parts = [`${s.added} added`];
+                if (s.existing) parts.push(`${s.existing} already here (kept)`);
+                if (s.duplicates) parts.push(`${s.duplicates} older duplicates skipped`);
+                if (s.invalid) parts.push(`${s.invalid} unreadable`);
+                showToast(s.added ? 'success' : 'info', 'Ledger imported', parts.join(' · '));
+            };
+            reader.readAsText(file);
+            event.target.value = '';
+        }
+
+        // === EXCEL PROCESSING ENGINE ===
+        // The file is read here; the app reads its rows exactly as it reads a synced sheet.
+        // On the live slides the result is saved; on a loaded snapshot it waits for Save.
+        function processExcel(event, themeClass) {
+            const file = event.target.files[0];
+            if (!file) return;
+
+            const label = themeClass.split('-')[0].toUpperCase();
+            const fund = themeClass.split('-')[0];
+
+            const reader = new FileReader();
+            reader.onload = async function(e) {
+                let json;
+                try {
+                    const data = new Uint8Array(e.target.result);
+                    const workbook = XLSX.read(data, {type: 'array'});
+                    if (!workbook.SheetNames.length) throw new Error("The workbook has no sheets.");
+                    const worksheet = workbook.Sheets[workbook.SheetNames[0]];
+                    json = XLSX.utils.sheet_to_json(worksheet, {header: 1, raw: false});
+                    if (!json || json.length < 2) throw new Error("No data rows found below the header.");
+                } catch (err) {
+                    showToast('error', label + ' import failed', (err && err.message ? err.message : "Could not read the file.") + ' (' + file.name + ')');
+                    return;
+                }
+                if (isEditMode) toggleEditMode();
+                const body = viewing ? { rows: json, save: false, base: extractFundState(themeClass) } : { rows: json, save: true };
+                const r = await api('POST', apiUrl('rows', fund), body);
+                if (!r.ok) { showToast('error', label + ' import failed', (r.data.error || 'Could not read the file.') + ' (' + file.name + ')'); return; }
+                loadFundState(themeClass, r.data.state);
+                if (viewing) {
+                    markDirty();
+                } else {
+                    FR.current[fund] = r.data.state;
+                    FR.versions[fund] = r.data.version;
+                    base[fund] = extractFundState(themeClass);
+                }
+                showToast('success', label + ' updated', file.name + ' — ' + (json.length - 1) + ' rows imported.');
+            };
+            reader.onerror = function() {
+                showToast('error', label + ' import failed', "The file could not be read from disk.");
+            };
+            reader.readAsArrayBuffer(file);
+            event.target.value = '';
+        }
+
+        // Export PDF
+        function exportPDF() {
+            const wasEditing = isEditMode;
+            if (wasEditing) toggleEditMode();
+
+            const btn = document.getElementById('exportPdfBtn');
+            const originalText = btn.innerHTML;
+            btn.innerHTML = '⏳ GENERATING...';
+            btn.disabled = true;
+
+            const activeSlide = document.querySelector('.slide-wrapper.active .slide-container');
+            const fundName = document.querySelector('.tab-btn.active').innerText.replace(/\s+/g, '_');
+
+            const opt = {
+                margin:       [0.4, 0.4, 0.4, 0.4],
+                filename:     `TRM_PMS_${fundName}_${todayIso()}.pdf`,
+                image:        { type: 'jpeg', quality: 1.0 },
+                // windowWidth: a PDF made on a phone still gets the full layout, not the phone one
+                // (no change on a screen 1024px or wider, where it equals the window).
+                html2canvas:  { scale: 3, useCORS: true, logging: false, windowWidth: Math.max(window.innerWidth, 1024) },
+                jsPDF:        { unit: 'in', format: 'a3', orientation: 'landscape' },
+                pagebreak: { mode: ['css', 'legacy'], before: '.analytics-footer', avoid: ['.nav-chart-card', '.nav-chart-wrapper', '.trends-card'] }
+            };
+
+            setTimeout(() => {
+                html2pdf().set(opt).from(activeSlide).save().then(() => {
+                    btn.innerHTML = originalText; btn.disabled = false;
+                    if (wasEditing) toggleEditMode();
+                }).catch(err => {
+                    btn.innerHTML = originalText; btn.disabled = false;
+                    if (wasEditing) toggleEditMode();
+                });
+            }, 400);
+        }
+
+        // Unsaved work: edit mode still on, or a loaded snapshot changed and not saved.
+        window.addEventListener('beforeunload', e => {
+            if (isEditMode || (viewing && dirty)) { e.preventDefault(); e.returnValue = ''; }
+        });
+
+        function bootDashboard() {
+            initCharts();
+            showLive();
+            colorizeMtd();
+            refreshPriMirrors();
+            document.getElementById('ledgerListUI').addEventListener('click', e => {
+                const load = e.target.closest('[data-load]');
+                if (load) { loadSnapshot(+load.dataset.load); return; }
+                const del = e.target.closest('[data-del]');
+                if (del) deleteSnapshot(+del.dataset.del);
+            });
+            if (!IS_PUBLIC && !Object.values(FR.urls || {}).some(Boolean) && FUNDS.every(f => !FR.current[f])) {
+                showToast('info', 'Connect your sheets', 'Add the three Google Sheet CSV links in ⚙️ Settings, then 🔄 Sync. Or import your old ledger from 📓 Ledger.', 12000);
+            }
+        }
+
+        if (document.readyState === "loading") {
+            document.addEventListener("DOMContentLoaded", bootDashboard);
+        } else {
+            bootDashboard();
+        }
+    </script>
+
+</body>
+</html>

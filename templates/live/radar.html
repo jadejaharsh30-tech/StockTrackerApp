@@ -1,0 +1,275 @@
+{% extends "base.html" %}
+{% block title %}Exit Radar{% endblock %}
+{% block content %}
+{% include 'live/_theme.html' %}
+<div class="live-page">
+<style>
+    .funds { position: relative; display: inline-flex; flex-wrap: wrap; gap: 2px; margin-top: 12px; background: rgba(255,255,255,0.08);
+             border-radius: 12px; padding: 3px; }
+    .funds button { position: relative; z-index: 1; border: 0; background: none; color: #dbe4f5; font: 500 0.86rem Inter, sans-serif;
+                    padding: 7px 14px; border-radius: 9px; cursor: pointer; min-height: 36px; }
+    .funds button b { color: #fff; }
+    .funds button.on { color: #1a3366; } .funds button.on b { color: #1a3366; }
+    .funds button em { font-style: normal; font-weight: 800; font-size: 0.72rem; color: #1a3366; background: var(--amber);
+                       border-radius: 999px; padding: 0 6px; margin-left: 4px; vertical-align: 1px; }
+    .funds button { white-space: nowrap; }
+    .funds .glide { position: absolute; z-index: 0; top: 0; left: 0; border-radius: 9px; background: #fff;
+                    transition: transform 280ms cubic-bezier(.2,.8,.2,1), width 280ms cubic-bezier(.2,.8,.2,1); }
+    .lv-card.flag { border-color: color-mix(in srgb, var(--bad) 35%, var(--border-color)); }
+    .lv-card .top { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+    .lv-card .px { font-size: 1.15rem; font-weight: 700; font-variant-numeric: tabular-nums; margin: 4px 0 6px; }
+    .kv { display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; font-size: 0.8rem; }
+    .kv > span { color: var(--text-muted); } .kv b { font-weight: 600; font-variant-numeric: tabular-nums; }
+    .lv-card .chips { display: flex; gap: 4px; flex-wrap: wrap; margin-bottom: 6px; }
+    .sc { font-weight: 800; font-size: 0.85rem; margin-left: 6px; }
+    .chip.down { margin-left: 8px; }
+    .sc.s0 { color: var(--bad); } .sc.s1 { color: #c2410c; } .sc.s2 { color: var(--warn); } .sc.full { color: var(--ok); }
+    .ed { cursor: pointer; } .ed:hover { outline: 1px dashed var(--border-color); outline-offset: 1px; }
+    .rev { box-shadow: 0 0 0 2px #f59e0b; }
+    .warn { cursor: help; margin-left: 4px; }
+    .rs-low { color: var(--bad); font-weight: 700; }
+
+    /* Phones: the Others table as short rows instead of a wide table. Hidden on wider screens. */
+    .rd-ph { display: none; }
+    @media (max-width: 700px) {
+        .rd-wide { display: none; }
+        .rd-ph { display: block; background: var(--card-bg); border: 1px solid var(--border-color); border-radius: 14px; overflow: hidden; }
+        .rd-ph .pr { padding: 10px 12px; border-bottom: 1px solid var(--border-color); }
+        .rd-ph .pr:last-child { border-bottom: 0; }
+        .rd-ph .r { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+        .rd-ph .m { font-size: 0.82rem; color: var(--text-muted); margin-top: 4px; font-variant-numeric: tabular-nums; }
+        .rd-ph .m b { color: var(--text-color); font-weight: 600; }
+        .rd-ph .lv-tk { display: inline-block; padding: 4px 0; }
+        .rd-ph .chip.down { margin: 6px 6px 0 0; }
+    }
+</style>
+{% if public %}
+<div class="public-bar"><span><b>Turtle Wealth</b></span><span>Read-only</span></div>
+{% endif %}
+<header class="lv-band">
+    {% include 'live/_tabs.html' %}
+    <div class="lv-dateline" id="dateline"></div>
+    <h2 class="lv-head" id="headline">Exit Radar</h2>
+    <div class="funds" id="funds"></div>
+</header>
+<div id="problem"></div>
+<div id="body"></div>
+</div>
+
+<script>
+{
+    const { esc, num, signed, day, longDay, stamp, hold } = LV;
+    const IS_PUBLIC = {{ 'true' if public else 'false' }};
+    const STOCK_BASE = {{ stock_base | tojson }};
+    const STATE_URL = {{ state_url | tojson }};
+    const OVERRIDE_URL = {{ (url_for('live.radar_override') if not public else '') | tojson }};
+    let STATE = {{ state | tojson }};
+    let shownRunId;
+    const LABELS = { profit: 'Qtr profit', supertrend: 'Supertrend', swing: 'Swing low' };
+
+    let active = null;
+    try { active = localStorage.getItem('radarFund'); } catch (e) { /* private mode */ }
+
+    const failed = r => Object.entries(r.scores || {}).filter(([, v]) => v === 0).map(([k]) => k);
+    const scCls = r => r.total === r.max_total ? 'full' : `s${Math.min(2, r.total)}`;
+    const bar = r => `<span class="hbar">${['profit', 'supertrend', 'swing'].map(k =>
+        r.scores && k in r.scores ? `<i class="${r.scores[k] ? '' : 'r'}" title="${LABELS[k]}"></i>` : '<i class="na"></i>').join('')}</span>`;
+    function ovMark(r, field) {
+        const o = (r.overrides || {})[field];
+        if (!o) return '';
+        return o.status === 'reverted'
+            ? ` <span title="${esc(`Override dropped on ${stamp(o.reverted_at)}: the computed value changed. Re-check.`)}">↺</span>`
+            : ` <span title="${esc(`Overridden ${stamp(o.set_at)}${o.set_by ? ' by ' + o.set_by : ''}. Holds until the computed value changes.`)}">✎</span>`;
+    }
+    const isRev = (r, f) => r.overrides && r.overrides[f] && r.overrides[f].status === 'reverted' ? ' rev' : '';
+    // Class names for an overridable cell, plus its data attributes when logged in (ends inside the class attribute).
+    const edit = (r, field) => IS_PUBLIC || r.error ? isRev(r, field)
+        : `${isRev(r, field)} ed" data-sym="${esc(r.symbol)}" data-field="${field}" title="Click to override`;
+    function symHtml(r, showNames) {
+        let h = `<a class="lv-tk" href="${STOCK_BASE}/${encodeURIComponent(r.symbol)}">${esc(r.symbol)}</a>`;
+        if (r.kind === 'etf') h += '<span class="lv-fb ETF">ETF</span>';
+        if (r.error) h += `<span class="warn" title="${esc(r.error)}">⚠️</span>`;
+        for (const m of (r.special_missing || [])) h += `<span class="warn" title="${esc(`No ${m.name} candle (${day(m.date)}) stored: Supertrend and swing low may differ slightly from TradingView.`)}">⚠️</span>`;
+        if (showNames) h += `<span class="lv-co">${esc(r.name)}</span>`;
+        return h;
+    }
+    const stArrow = r => r.st_dir_eff === -1 ? '▲' : r.st_dir_eff === 1 ? '▼' : '';
+    const stTip = r => r.st_dir_eff === null || r.st_dir_eff === undefined ? 'Not enough history'
+        : `${r.st_dir_eff === -1 ? 'Positive' : 'Negative'}${r.st_since ? ` since ${day(r.st_since)}` : ''}`;
+    function card(r, showNames) {
+        const chips = Object.keys(r.scores || {}).map(k => {
+            const field = k === 'swing' ? 'swing_low' : k;
+            const ed = k === 'profit' ? '' : edit(r, field);
+            return `<span class="chip ${r.scores[k] ? '' : 'x'}${ed}">${r.scores[k] ? '✓' : '✗'} ${LABELS[k]}${k === 'profit' ? '' : ovMark(r, field)}</span>`;
+        }).join('');
+        const p = r.profit || {};
+        const kv = [['Supertrend', `<b title="${esc(stTip(r))}">${num(r.supertrend)} <span class="${r.st_dir_eff === -1 ? 'up' : 'dn'}">${stArrow(r)}</span></b>`],
+                    ['Swing low', r.swing_low_eff ? `<b title="${esc(r.swing_low_date ? 'Low of ' + day(r.swing_low_date) : '')}">${num(r.swing_low_eff)} <span class="${r.swing_pct >= 0 ? 'up' : 'dn'}">${signed(r.swing_pct)}</span></b>` : '<b>–</b>']];
+        if (r.kind === 'stock' && p.quarters) kv.push(['Qtr profit', `<b>${num(p.latest, 0)} vs ${num(p.peak, 0)}</b>`]);
+        kv.push(['RS', `<b class="${r.rs !== null && r.rs < 100 ? 'rs-low' : ''}">${num(r.rs, 1)}</b>`]);
+        return `<div class="lv-card flag"><div class="top"><span>${symHtml(r, showNames)}</span><span>${bar(r)}<span class="sc ${scCls(r)}">${r.total}/${r.max_total}</span></span></div>
+            <div class="px">${num(r.close)}</div><div class="chips">${chips}</div>
+            <div class="kv">${kv.map(([k, v]) => `<span>${k}</span>${v}`).join('')}</div></div>`;
+    }
+    function row(r, showNames) {
+        // A holding that isn't flagged can still have one check down: name it.
+        const down = failed(r).map(k => `<span class="chip x down">✗ ${LABELS[k]}</span>`).join('');
+        return `<tr><td>${symHtml(r, showNames)}</td><td class="num">${num(r.close)}</td><td>${bar(r)}<span class="sc ${scCls(r)}">${r.total}/${r.max_total}</span>${down}</td>
+            <td class="num${edit(r, 'supertrend')}">${num(r.supertrend)} <span class="${r.st_dir_eff === -1 ? 'up' : 'dn'}" title="${esc(stTip(r))}">${stArrow(r)}</span>${ovMark(r, 'supertrend')}</td>
+            <td class="num${edit(r, 'swing_low')}">${num(r.swing_low_eff)}${ovMark(r, 'swing_low')}</td>
+            <td class="num ${r.swing_pct >= 0 ? 'up' : 'dn'}">${signed(r.swing_pct)}</td>
+            <td class="num ${r.rs !== null && r.rs < 100 ? 'rs-low' : ''}">${num(r.rs, 1)}</td></tr>`;
+    }
+
+    // Phone version of row(): the same figures on three short lines.
+    function phoneRow(r, showNames) {
+        const down = failed(r).map(k => `<span class="chip x down">✗ ${LABELS[k]}</span>`).join('');
+        return `<div class="pr"><div class="r"><span>${symHtml(r, showNames)}</span><span>${bar(r)}<span class="sc ${scCls(r)}">${r.total}/${r.max_total}</span></span></div>
+            <div class="r m"><span>Close <b>${num(r.close)}</b></span><span>RS <b class="${r.rs !== null && r.rs < 100 ? 'rs-low' : ''}">${num(r.rs, 1)}</b></span></div>
+            <div class="r m"><span class="${edit(r, 'supertrend')}">ST <b>${num(r.supertrend)}</b> <span class="${r.st_dir_eff === -1 ? 'up' : 'dn'}">${stArrow(r)}</span>${ovMark(r, 'supertrend')}</span>
+                <span class="${edit(r, 'swing_low')}">Low <b>${num(r.swing_low_eff)}</b> <span class="${r.swing_pct >= 0 ? 'up' : 'dn'}">${signed(r.swing_pct)}</span>${ovMark(r, 'swing_low')}</span></div>
+            ${down ? `<div>${down}</div>` : ''}</div>`;
+    }
+
+    function fund(s) {
+        if (!s.funds.some(f => f.code === active)) active = s.funds[0].code;
+        return s.funds.find(f => f.code === active);
+    }
+    function headline(f) {
+        const rated = f.rows.filter(r => r.kind !== 'cash'), n = rated.filter(r => r.flagged).length;
+        if (!rated.length) return 'No holdings';
+        return n ? `${n} flagged` : 'None flagged';
+    }
+
+    function renderFunds(s) {
+        fund(s);                                   // settles which fund is showing
+        const box = document.getElementById('funds');
+        box.innerHTML = '<span class="glide"></span>' + s.funds.map(f => `<button type="button" data-code="${esc(f.code)}" class="${f.code === active ? 'on' : ''}">
+            ${esc(f.name)} <b>${f.rows.filter(r => r.kind !== 'cash').length}</b>${f.counts.flagged ? `<em title="${f.counts.flagged} flagged">${f.counts.flagged}</em>` : ''}</button>`).join('');
+        box.querySelectorAll('button').forEach(b => b.addEventListener('click', () => {
+            active = b.dataset.code;
+            try { localStorage.setItem('radarFund', active); } catch (e) { /* ignore */ }
+            renderAll(STATE);
+        }));
+        place();
+    }
+    // The white highlight sits under the active fund's pill and glides to the next one (pills may wrap on a phone).
+    function place() {
+        const box = document.getElementById('funds'), g = box && box.querySelector('.glide');
+        const t = box && box.querySelector('button.on');
+        if (!t || !g) return;
+        const first = !g.style.width;                 // first placement: no glide in from the corner
+        if (first) g.style.transition = 'none';
+        g.style.width = t.offsetWidth + 'px'; g.style.height = t.offsetHeight + 'px';
+        g.style.transform = `translate(${t.offsetLeft}px, ${t.offsetTop}px)`;
+        if (first) { void g.offsetWidth; g.style.transition = ''; }
+    }
+    function glideTo() {
+        document.querySelectorAll('#funds button').forEach(b => b.classList.toggle('on', b.dataset.code === active));
+        place();
+    }
+    addEventListener('resize', place);
+
+    function renderBody(s) {
+        const f = fund(s), box = document.getElementById('body');
+        document.getElementById('headline').textContent = headline(f);
+        const rated = f.rows.filter(r => r.kind !== 'cash');
+        // Company names only when every holding in every fund has one, so no fund looks different from another.
+        const everyone = (s.funds || []).flatMap(x => x.rows).filter(r => r.kind !== 'cash');
+        const showNames = everyone.length > 0 && everyone.every(r => r.name);
+        // Weakest first, then the fund's own order.
+        const weakest = rows => rows.map((r, i) => [r, i])
+            .sort((a, b) => (a[0].total / a[0].max_total - b[0].total / b[0].max_total) || (a[1] - b[1])).map(p => p[0]);
+        const flag = weakest(rated.filter(r => r.flagged)), rest = weakest(rated.filter(r => !r.flagged));
+        const cash = f.rows.filter(r => r.kind === 'cash');
+        let html = '';
+        if (flag.length) html += `<div class="lv-sec">Flagged<small>${flag.length}</small></div><div class="lv-cards lv-in">${flag.map(r => card(r, showNames)).join('')}</div>`;
+        if (rest.length) html += `${flag.length ? `<div class="lv-sec">Others<small>${rest.length}</small></div>` : ''}<div class="lv-wrap lv-in rd-wide"><table class="lt"><thead><tr><th>Holding</th><th class="num">Close</th>
+            <th title="Qtr profit · Supertrend · swing low">Health</th><th class="num">Supertrend</th><th class="num">Swing low</th><th class="num">vs low</th><th class="num">RS</th></tr></thead>
+            <tbody>${rest.map(r => row(r, showNames)).join('')}</tbody></table></div>
+            <div class="rd-ph lv-in">${rest.map(r => phoneRow(r, showNames)).join('')}</div>`;
+        if (cash.length) html += `<p class="lv-foot">Cash: ${cash.map(r => esc(r.symbol)).join(', ')}</p>`;
+        box.innerHTML = rated.length || cash.length ? html : '<div class="lv-empty">No holdings uploaded.</div>';
+    }
+
+    function renderBand(s) {
+        const run = s.run;
+        const pills = s.running ? `<span class="lv-pill busy" title="${esc(s.running.message)}">↻ Updating</span>` : '';
+        document.getElementById('dateline').innerHTML = pills + (run
+            ? `<span title="Refreshed ${esc(stamp(run.finished_at))} IST">Close <b>${longDay(run.session_date)}</b> · next ${stamp(s.next_refresh)}</span>`
+            : '<span>First refresh at 08:00</span>');
+        const p = s.problem;
+        let msg = p ? `<div class="lv-note bad" title="${esc(p.message || '')}">${(p.at || '').slice(11, 16)} refresh ${p.status === 'skipped' ? 'skipped' : 'failed'}; showing the previous readings.</div>` : '';
+        if (s.reverted) msg += `<div class="lv-note">${s.reverted} override${s.reverted > 1 ? 's' : ''} dropped (outlined): re-check.</div>`;
+        document.getElementById('problem').innerHTML = msg;
+    }
+    function renderAll(s, first) {
+        if (first || !document.querySelector('#funds button')) renderFunds(s); else glideTo();
+        renderBody(s);
+    }
+    function render(s, force) {
+        renderBand(s);
+        const id = s.run ? s.run.id : null;
+        if (force || id !== shownRunId) { shownRunId = id; renderFunds(s); renderBody(s); }
+    }
+
+    let pollTimer = null;
+    async function poll(force) {
+        try {
+            const res = await fetch(STATE_URL, { cache: 'no-store' });
+            if (res.ok) { STATE = await res.json(); render(STATE, force); }
+        } catch (e) { /* keep what we have */ }
+        clearTimeout(pollTimer);
+        pollTimer = setTimeout(poll, STATE && STATE.running ? 8000 : 120000);
+    }
+
+    // ---------------- overrides (logged in): a popover that grows from the click ----------------
+    function closePop() { const p = document.getElementById('ovPop'); if (p) { p.classList.remove('on'); setTimeout(() => p.remove(), 150); } }
+    async function save(symbol, field, value) {
+        const d = await (await fetch(OVERRIDE_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ symbol, field, value }) })).json();
+        if (!d.success) { alert(d.error || 'Failed.'); return; }
+        closePop();
+        poll(true);
+    }
+    function openOverride(ev, el) {
+        ev.stopPropagation();
+        const old = document.getElementById('ovPop'); if (old) old.remove();
+        const symbol = el.dataset.sym, field = el.dataset.field;
+        const row = STATE.funds.flatMap(f => f.rows).find(r => r.symbol === symbol);
+        const o = (row.overrides || {})[field];
+        const pop = document.createElement('div');
+        pop.id = 'ovPop'; pop.className = 'lv-pop-menu';
+        pop.addEventListener('click', e => e.stopPropagation());
+        let html = `<b>${esc(symbol)}</b> · ${field === 'supertrend' ? 'Supertrend' : 'Swing low'}<br>`;
+        if (field === 'supertrend') {
+            html += `<span class="muted">Computed: ${row.st_dir === -1 ? 'Positive' : row.st_dir === 1 ? 'Negative' : 'n/a'} (${num(row.supertrend)})</span>
+                <div class="row"><button class="edit-btn" data-v="-1">Set Positive</button><button class="edit-btn" data-v="1">Set Negative</button></div>`;
+        } else {
+            html += `<span class="muted">Computed: ${num(row.swing_low)}${row.swing_low_date ? ` (${day(row.swing_low_date)})` : ''}</span>
+                <div class="row"><input id="ovVal" type="number" step="0.05" value="${o && o.status === 'active' ? o.value : (row.swing_low ?? '')}"><button class="edit-btn" id="ovSet">Set</button></div>`;
+        }
+        if (o) html += o.status === 'reverted'
+            ? '<div class="row"><span class="muted">Dropped: the computed value changed.</span><button class="edit-btn" id="ovDismiss">Dismiss</button></div>'
+            : `<div class="row"><span class="muted">Overridden ${stamp(o.set_at)}.</span><button class="edit-btn" id="ovRemove"></button></div>`;
+        pop.innerHTML = html;
+        document.body.appendChild(pop);
+        pop.querySelectorAll('[data-v]').forEach(b => b.addEventListener('click', () => save(symbol, 'supertrend', +b.dataset.v)));
+        const set = pop.querySelector('#ovSet'); if (set) set.addEventListener('click', () => save(symbol, 'swing_low', pop.querySelector('#ovVal').value));
+        const dis = pop.querySelector('#ovDismiss'); if (dis) dis.addEventListener('click', () => save(symbol, field, null));
+        const rem = pop.querySelector('#ovRemove'); if (rem) hold(rem, 'Press and hold to remove', () => save(symbol, field, null));
+        const r = el.getBoundingClientRect();
+        const left = Math.max(8, Math.min(window.scrollX + r.left, window.scrollX + document.documentElement.clientWidth - pop.offsetWidth - 8));
+        const top = window.scrollY + r.bottom + 6;
+        pop.style.left = left + 'px'; pop.style.top = top + 'px';
+        pop.style.transformOrigin = `${ev.pageX - left}px ${ev.pageY - top}px`;
+        requestAnimationFrame(() => pop.classList.add('on'));
+    }
+    document.getElementById('body').addEventListener('click', e => { const el = e.target.closest('.ed'); if (el && !IS_PUBLIC) openOverride(e, el); });
+    document.addEventListener('click', closePop);
+
+    render(STATE, true);
+    pollTimer = setTimeout(poll, STATE && STATE.running ? 8000 : 120000);
+}
+</script>
+{% endblock %}
