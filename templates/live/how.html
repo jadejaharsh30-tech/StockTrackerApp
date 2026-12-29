@@ -72,9 +72,9 @@
 <p>Four lists, kept by hand on the <a href="{{ url_for('live.lists_page') }}">Fund &amp; F&amp;O Lists</a> page. Each new one replaces the last.</p>
 <table class="src">
     <tr><th>List</th><th>Where it comes from</th><th>Update</th><th>Example</th></tr>
-    <tr><td>Fund holdings</td><td>Your own Excel: one sheet each for WM, GM and PM, symbols in column A</td><td>When a fund buys or sells</td><td><a href="{{ url_for('live.list_example', name='funds') }}">.xlsx</a></td></tr>
-    <tr><td>F&amp;O stocks</td><td>Your own Excel: symbols in column A</td><td>Monthly (reminder after 30 days)</td><td><a href="{{ url_for('live.list_example', name='fno') }}">.xlsx</a></td></tr>
-    <tr><td>Nifty Total Market</td><td>NSE's file as it comes: <a href="https://www.nseindia.com/products-services/indices-nifty-total-market-index" target="_blank" rel="noopener">Nifty Total Market page</a> → Download List (.csv)</td><td>After the last working day of March and September, and after a merger or demerger</td><td><a href="{{ url_for('live.list_example', name='tm') }}">.csv</a></td></tr>
+    <tr><td>Fund holdings</td><td>Your own Excel: one sheet each for WM, GM and PM, symbols in column A</td><td>When a fund buys or sells</td><td><a href="{{ url_for('live.list_example', name='funds') }}">Download .xlsx</a></td></tr>
+    <tr><td>F&amp;O stocks</td><td>Your own Excel: symbols in column A</td><td>Monthly (reminder after 30 days)</td><td><a href="{{ url_for('live.list_example', name='fno') }}">Download .xlsx</a></td></tr>
+    <tr><td>Nifty Total Market</td><td>NSE's file as it comes: <a href="https://www.nseindia.com/products-services/indices-nifty-total-market-index" target="_blank" rel="noopener">Nifty Total Market page</a> → Download List (.csv)</td><td>After the last working day of March and September, and after a merger or demerger</td><td><a href="{{ url_for('live.list_example', name='tm') }}">Download .csv</a></td></tr>
     <tr><td>Futures held</td><td>Typed by hand, symbols separated by commas</td><td>When a futures position opens or closes</td><td>–</td></tr>
 </table>
 {% endif %}
