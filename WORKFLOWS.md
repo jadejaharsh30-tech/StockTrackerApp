@@ -34,7 +34,7 @@ flowchart LR
     PT --> LIVE["Live ATH Scanner /live/<br/>turtle_live (every 15 min)<br/>same detection as the EOD scan"]
     ATT -.baselines, read only.-> LIVE
     LIVE --> LIVEDB[("live_runs<br/>live_results")]
-    FUNDS[("fund_holdings")] --> RADAR["Exit Radar /live/radar<br/>daily 08:00, Supertrend + Zig Zag"]
+    FUNDS[("fund_holdings")] --> RADAR["Exit Radar /live/radar<br/>every 15 min + daily 08:00, Supertrend + Zig Zag"]
     RADAR --> RADARDB[("radar_runs<br/>radar_results")]
     LIVE -.symbol links.-> CARD["Stock Detail /live/stock/SYMBOL<br/>scanner + radar rules,<br/>4-pillar score, no AI text"]
     RADAR -.symbol links.-> CARD
@@ -889,13 +889,18 @@ Everything below was agreed with the user; record changes here.
 - PythonAnywhere **Beginner** plan, kept as is: one web app, no always-on tasks,
   scheduler at most daily. So the module lives inside this app.
 - Public pages are **read-only, no login, behind an unguessable token in the
-  URL**. Uploads, manual runs and overrides need the logged-in app.
+  URL**. Uploads, manual runs and overrides need the admin account (§8.9).
 - **Everything runs on its own** (the user's requirement: nothing manual). One
-  clock, `jobs.tick()`, starts whatever is due (§8.7). The schedule (GitHub
-  Actions, free for this public repo) calls `/live/cron/tick` every 15 minutes
-  with the scheduler key; every page view and poll calls the same tick, so an
-  open page keeps things moving if GitHub pauses the schedule (it does after 60
-  days without commits). The schedule is `.github/workflows/live-tick.yml`:
+  clock, `jobs.tick()`, starts whatever is due (§8.7). The schedule calls
+  `/live/cron/tick` every 15 minutes with the scheduler key; every page view and
+  poll calls the same tick, so an open page keeps things moving too.
+  **The schedule is cron-job.org** (the user's free account; POST, `X-Live-Key`
+  header, `*/15 7-16 * * *` in Asia/Kolkata). GitHub Actions was the first choice
+  but doesn't keep to its times: from 18 to 28 December 2026 it made about 3 of
+  the day's 37 calls, the first around 14:00 IST, so the 07:30-08:30 jobs waited
+  for someone to open a page. It stays as a backup (and pauses after 60 days
+  without commits). A new scheduler key must be updated in both places.
+  The backup is `.github/workflows/live-tick.yml`:
   every 15 minutes from 02:00 to 10:45 UTC plus 11:00 UTC (07:30–16:30 IST),
   daily, plus a manual "Run workflow" button. It POSTs to the live site's
   `/live/cron/tick` with the repository secret `LIVE_KEY` (the scheduler key from
@@ -1049,10 +1054,7 @@ the old link 404s. The scheduler key rotates the same way.
   It stands aside entirely while an EOD scan or profit refresh runs. Its
   summary (`live_settings.morning_last`) is shown in the settings panel.
 
-**Still to do at the end of the build:** the GitHub Actions workflow file and
-setup steps: the scheduler key as a repository secret, and one cron calling
-`/live/cron/tick` every 15 minutes from 07:30 to 16:30 IST (`*/15 2-10 * * *`
-plus `0 11 * * *` in UTC). The old per-job routes (`/live/cron/scan|morning|radar|profit`)
+The schedule itself is described in §8.1. The old per-job routes (`/live/cron/scan|morning|radar|profit`)
 still work.
 
 ### 8.5 Exit Radar (Phase 3, done)
@@ -1064,10 +1066,9 @@ counts as 0, so a data gap rises to the top rather than hiding):
 1. **Qtr profit**: the latest quarter is the highest in `profit_history`
    (`profit_scanner`'s `profit_qtr_ath`). Stocks only.
 2. **Supertrend (15, 4)** positive: `ta.supertrend(4, 15)` on daily candles.
-3. **Swing low**: close at or above the latest pivot low of
-   `TradingView/ZigZag/9` (deviation 5%, pivot legs 9, so 4 bars each side)
-   that the line has since turned up from (see below). Projected pivots are
-   not used.
+3. **Swing low**: close at or above the `TradingView/ZigZag/9` low (deviation
+   5%, pivot legs 9, so 4 bars each side) right before the last all-time high
+   the stock closed above (see below). Projected pivots are not used.
 
 ETFs are rated on 2 and 3 only (score out of 2) and are listed after the stocks
 in each fund's table; cash is listed, not rated. **A holding is flagged only at
@@ -1101,28 +1102,48 @@ sandbox, so that comparison is the user's to make locally.
 page is read, so a stock in two funds has one reading and a holdings upload
 shows at once. Uploading holdings also starts a refresh.
 
-**Refresh rhythm.** Due once a day from 08:00 IST (changed from 16:45 at the
-user's request), every day including weekends, so Saturday's refresh picks up
-Friday's close. The schedule calls `/live/cron/radar` (skipped within 30
-minutes of the last refresh unless `?force=1`), and a viewer starts it if no
-refresh has started since the latest 08:00. Today's candle counts only after
-16:00, so the 08:00 refresh, and any refresh run by hand during market hours,
-reads the previous session's settled close. Same run lifecycle as the live scan
-(claimed in `BEGIN IMMEDIATE`, published with the override reverts in one
-transaction, skipped while an EOD scan or profit refresh runs, failed attempts
-keep the previous readings), with Refresh now for logged-in users.
+**Refresh rhythm.** Two kinds of run (`radar_runs.live`):
 
-**Which swing low is rated (the user's rule, 16 Dec).** Not simply the
-latest pivot low on TradingView's line, but the latest one the line has since
-*turned up from*: a low counts once a swing high (a 5% rise, itself confirmed
-4 sessions later) has formed after it (`indicators.turned_swing_low`). The
-newest low at the end of the line is still open, since it can be replaced by a
-lower one, so it doesn't count yet; the radar's tooltip shows it. Example:
-AUROPHARMA on 16 Dec. TradingView's line ends on the 1855.4 low of 10 Dec
-(confirmed as a pivot at the 16 Dec close), but the radar rates against 1547.7,
-the low before the 1956.4 swing high, until a swing high forms after 1855.4.
-`latest_swing_low` (what TradingView's line shows) is kept for the
-bar-for-bar test.
+- **Settled**, once a day from 08:00 IST, every day (Saturday's picks up
+  Friday), on the previous session's close. Reads every holding's whole price
+  history, is the only one that drops overrides, and is what the holdings'
+  cards are built from.
+- **Live** (28 Dec 2026, the user's request: the daily reading lagged), weekdays
+  09:15-16:15 every 15 minutes, with today's price so far as the last bar. It
+  continues from the all-time-high state the settled run found (`ath` in each
+  `radar_results` row, carried on unchanged by live rows, rescaled if Yahoo has
+  since restated prices for a split), so two years of prices are enough; a
+  holding without that state is read on its whole history. If the day's settled
+  run hasn't happened yet it goes first. No bar for today (a holiday) is stored
+  as `no_data` and publishes nothing, then checked hourly. The page shows a Live
+  pill and "Price" until 15:30.
+
+The live scan and the radar start on the same tick and take turns
+(`engine.price_turn`): older yfinance versions keep a download's state in module
+globals, so two at once can mix results. Otherwise the run lifecycle is the live
+scan's (claimed in `BEGIN IMMEDIATE`, published in one transaction, skipped
+while an EOD scan or profit refresh runs, failed attempts keep the previous
+readings).
+
+**Which swing low is rated (the user's rule, 28 Dec 2026;
+`indicators.ath_swing_low`).** The ZigZag low right before the last all-time
+high the stock **closed** above. Lows made after that high don't matter.
+- The *reference* is the previous all-time high. Trading above it without
+  closing above it changes nothing, and the reference doesn't move up to the new
+  touch: otherwise a stock that keeps touching new highs would climb while its
+  level stood still.
+- A close above the reference moves the level to the last ZigZag low before that
+  day, and the reference to the highest point so far, earlier touches included.
+- The new level can be lower than the old one. The user accepted that for now
+  and wants to revisit it.
+
+LENSKART: 5 Nov touches 762.75 and closes at 718.35, below the 725 reference, so
+the level stays 667.25; 8 Nov closes at 732.30, so the level becomes 648.15 (low
+of 2 Nov) and the reference 762.75. CAPLIPOINT: the 2,990 touch of 24 Sep closed
+at 2,867.40, below 2,877.30, so its level is 2,459.80 (25 Aug), not 2,490.50.
+`test_radar_matches_tradingview.py` pins LENSKART. It replaced the rule of 16
+Dec (the latest low the line had turned up from). `latest_swing_low` (what
+TradingView's line shows) is kept for the bar-for-bar test.
 
 **Yahoo vs TradingView, checked 16 Dec** on the 16 WM holdings from the user's
 local run, then on all 37 holdings (GM, PM and the ETFs too): closes and
@@ -1133,9 +1154,8 @@ low was made in the Diwali Muhurat session (Sunday 8 Nov 2026), a candle
 TradingView has and Yahoo doesn't, so the radar's ZigZag never sees that low
 and rates against the 33.51 of 6 Nov instead. Proven on LENSKART: dropping the
 8 Nov candle from TradingView's own bars reproduces the radar exactly
-(Supertrend 653.92 instead of 655.38; under the turned-swing rule a 648.15
-swing low instead of 701.50, because without that candle the 762.75 → 701.5 →
-752.75 swings don't form). So the missing Muhurat candle is the source of the
+(Supertrend 653.92 instead of 655.38, and without that session's 732.30 close
+the 762.75 high isn't confirmed that day, so the level stays 667.25). So the missing Muhurat candle is the source of the
 Supertrend-level gaps too. Its effect fades as the ATR average decays and new
 swings form, so it matters for a few weeks to a couple of months after Diwali.
 
@@ -1148,18 +1168,18 @@ with no stored candle for a special session in the last 90 days gets a ⚠️ ne
 to its name. With the 2026 candles in, TradingView's own values for all 37
 holdings (captured the same day under the turned-swing rule) match the radar's
 directions and swing lows; `test_radar_matches_tradingview.py` proves the fill
-on LENSKART (701.50 and 655.38 with it, 648.15 and 653.92 without).
+on LENSKART.
 **Each year after Diwali, add that year's block for every fund holding** (Claude
 can fetch them through the TradingView connector), and add a candle when a new
 holding is bought within 90 days of a Muhurat session. Fetching values from TradingView instead isn't possible from
 the app: there is no public API, PythonAnywhere's free plan only reaches
 whitelisted hosts, and the unofficial scrapers break TradingView's terms.
 
-**Overrides** (`radar_overrides`, logged in, click the cell): the Supertrend
+**Overrides** (`radar_overrides`, admin account only, click the cell): the Supertrend
 rating (Positive/Negative) or the swing-low price, recorded with the date, the
 user and the computed value at the time (`basis`). It applies wherever the
-stock is held. When a refresh computes a different value than `basis` (the
-rating flips, or a new swing low confirms) the override is dropped
+stock is held. When a settled refresh computes a different value than `basis` (the
+rating flips, or the level moves) the override is dropped
 (`status = 'reverted'`) and the cell is outlined for a re-check until someone
 dismisses it. The public page hides who set an override.
 
@@ -1260,7 +1280,7 @@ by the next:
 | Job | Due | Notes |
 |---|---|---|
 | Profit data | daily from 07:30, once; a failure retries hourly, 3 tries | `profit_feed.refresh()` under the same `scanner_state` lock as the button, then the Dual verdicts are applied to `profit_tracker.ath_profit`. **Held for review** (refreshed, not applied) when more than 20% of the list and more than 10 flags would flip, or when the feed's quarter order check fails. Waits while a live scan or radar refresh runs. A tick that starts it does nothing else. |
-| Exit Radar | daily from 08:00, once (`radar.maybe_auto_run('tick')`) | then the holdings' cards |
+| Exit Radar | daily from 08:00, once, then weekdays 09:15 – 16:15 every 15 min (`radar.maybe_auto_run('tick')`) | the 08:00 run builds the holdings' cards; the live ones wait their turn behind the scan |
 | Morning baselines | weekdays 08:30 – 15:30, once; a run skipped for the EOD lock retries | not after the close: the next morning covers it |
 | Live scan | weekdays 09:15 – 16:15, every 15 min (`engine.try_start('schedule')`) | then the new hits' cards |
 | Stock cards | whenever `card.due_symbols()` is non-empty | catch-up if a run's own build was missed |
@@ -1407,3 +1427,33 @@ ones are never backfilled. If the sync fails, it retries after 30 minutes up to
 3 times and then saves with a note ("Sheet sync failed for GM: saved the last
 synced data"), shown as ⚠️ in the ledger. Settings shows the job's last result
 and a Sync now button.
+
+### 8.9 PMS Mastersheet (`/live/mastersheet/`)
+
+A separate Flask project (private repo `pms_mastersheet`, its own `pms.db` and
+`local_settings.py`) served inside Turtle Live by `turtle_live/mastersheet.py`
+**without any change to it**. It is imported once at startup from
+`PMS_MASTERSHEET_DIR`, the path in `.mastersheet_path`, or `../pms_mastersheet`;
+its module names clash with ours (`app`), so they are set aside during the import
+and removed from `sys.modules` after. Each request is run through its WSGI app
+with the address prefix as `SCRIPT_NAME`, so its own `url_for` links work. A
+change to its code shows after a restart of this app.
+
+- **Full access**: only the account named in the project's `ADMIN_ACCOUNT`
+  (config.py), compared exactly because sign-up is open here. That account is
+  signed in as editor automatically; anyone else gets a 403, and with no
+  `ADMIN_ACCOUNT` nobody gets in.
+- **Shared link** (`/live/s/<token>/mastersheet/`): the project's viewer
+  password. Never more than viewing, whichever password is typed. Off while
+  either password is still the default in the project's config.py.
+- **The same account is the admin for Turtle Live** (`access.py`): Live Settings and
+  its buttons, the Fund & F&O lists, Exit Radar overrides and Fund Review editing
+  refuse every other login (the radar and Fund Review open read-only for them). Where the mastersheet isn't
+  installed or names nobody, the admin is the scan list's owner, so nobody is
+  locked out.
+- Its cookies are signed with a key derived from this app's, never its default.
+- Its month-end job (`month_end_job.py`) isn't run from here.
+
+**Fund-list check** (`fund_differences`): the uploaded fund holdings against the
+mastersheet's open trades, cash left out. A strip on every page and the names on
+Fund & F&O Lists, for the admin account only.

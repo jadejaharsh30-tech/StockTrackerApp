@@ -184,7 +184,7 @@
         rows.push(['Supertrend', v('supertrend'), `${num(e.supertrend)} ${e.st_dir_eff === -1 ? '▲' : '▼'}`,
                    `Supertrend (15, 4) ${e.st_dir_eff === -1 ? 'positive' : 'negative'}${e.st_since ? ` since ${day(e.st_since)}` : ''}`]);
         rows.push(['Swing low', v('swing'), e.swing_low_eff ? `${num(e.swing_low_eff)} (${signed(e.swing_pct)})` : '–',
-                   e.swing_low_date ? `Close vs the swing low of ${day(e.swing_low_date)}` : 'No turned swing low yet']);
+                   e.swing_low_date ? `Close vs the low of ${day(e.swing_low_date)}${e.ath_ref ? `, before the ATH of ${num(e.ath_ref)} (${day(e.ath_ref_date)})` : ''}` : 'No swing low before an ATH yet']);
         return `<div class="lv-card" style="margin-bottom:12px"><h4 title="Close of ${esc(day(e.session))}">Exit Radar ${e.total}/${e.max_total}${e.flagged ? ' <span class="chip x">Flagged</span>' : ''}</h4>
             ${rows.map(([l, val, t, tip]) => `<div class="ci" title="${esc(tip)}"><span>${mark(val)} ${l}</span><span class="v">${esc(t)}</span></div>`).join('')}</div>`;
     }

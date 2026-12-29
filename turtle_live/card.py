@@ -237,21 +237,23 @@ def _profit_part(symbol):
 
 def _exit_and_overlays(symbol, kind, frame, nifty, now):
     """
-    The Exit Radar's reading for this stock, computed exactly as a refresh
-    would (two years of settled sessions, special-session candles added), plus
-    the Supertrend line and Zig Zag pivots for the chart from the same bars.
+    The Exit Radar's reading for this stock, computed exactly as a daily refresh
+    would (every settled session, special-session candles added), plus the
+    Supertrend line and Zig Zag pivots for the chart from the last two years.
     """
     cutoff = radar.settled_cutoff(now)
     start = pd.Timestamp(now.date()) - pd.DateOffset(years=2)
     if frame.index.tz is not None:
         start = start.tz_localize(frame.index.tz)
-    settled = frame[(frame.index >= start) & [ix.date() <= cutoff for ix in frame.index]]
+    settled = frame[[ix.date() <= cutoff for ix in frame.index]]
     sessions = radar.load_special_sessions()
     settled, missing = radar.add_special_sessions(symbol, settled, sessions)
     profit = radar.profit_info([symbol]).get(symbol) if kind == 'stock' else None
     reading = radar.compute_symbol(symbol, kind, settled, nifty, profit, missing)
 
     overlays = {'supertrend': [], 'zigzag': []}
+    if settled is not None:
+        settled = settled[settled.index >= start]
     if settled is not None and len(settled) >= radar.ST_PERIOD:
         high = [float(v) for v in settled['High']]
         low = [float(v) for v in settled['Low']]
@@ -455,8 +457,9 @@ def due_symbols(conn):
     """
     have = {r['symbol']: r['session'] for r in conn.execute('SELECT symbol, session FROM stock_cards')}
     due = []
+    # The daily refresh only: a live run's session isn't over, and cards are built once a session.
     radar_run = conn.execute("SELECT session_date FROM radar_runs WHERE status = 'done' "
-                             'ORDER BY id DESC LIMIT 1').fetchone()
+                             'AND COALESCE(live, 0) = 0 ORDER BY id DESC LIMIT 1').fetchone()
     radar_session = radar_run['session_date'] if radar_run else None
     for r in conn.execute("SELECT DISTINCT symbol FROM fund_holdings WHERE kind != 'cash'"):
         if r['symbol'] not in have or (radar_session and (have[r['symbol']] or '') < radar_session):

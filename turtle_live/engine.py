@@ -28,6 +28,7 @@ import logging
 import sqlite3
 import threading
 import time
+from contextlib import contextmanager
 from datetime import datetime, timedelta, time as dtime
 
 from scanner_engine import (analyse_hits, annotate_profit_flags, detect_ath_hits,
@@ -37,7 +38,7 @@ from trade_rules import TRACKED_CATEGORIES, final_trigger, get_investment_catego
 
 from . import clock
 from .db import db_path, get_db
-from .lists import TM_NAME, get_tm_industries, get_tm_symbols, holdings_by_symbol
+from .lists import TM_NAME, get_futures, get_tm_industries, get_tm_symbols, holdings_by_symbol
 from .settings import get_json, get_setting, owner_info, owner_user_id
 
 logger = logging.getLogger(__name__)
@@ -56,6 +57,28 @@ SECTION_ORDER = ('go_fund', 'go_prop', 'at_ath', 'no_entry')
 
 
 # ------------------------------------------------------------------ helpers
+
+# The scan and the radar both download from Yahoo every 15 minutes, started by
+# the same tick. They take turns: older yfinance versions keep a download's
+# state in module globals, so two at once can mix their results.
+_price_lock = threading.Lock()
+
+
+@contextmanager
+def price_turn(beat):
+    """Wait for the other price job, keeping this run's heartbeat fresh. Never waits past 10 minutes."""
+    got = False
+    for _ in range(40):
+        got = _price_lock.acquire(timeout=15)
+        if got:
+            break
+        beat('Waiting for the other price update...')
+    try:
+        yield
+    finally:
+        if got:
+            _price_lock.release()
+
 
 def _autocommit_conn():
     """Connection with manual transactions, for the BEGIN IMMEDIATE claim."""
@@ -237,6 +260,11 @@ def _no_data(run_id, session, universe_size):
 
 def execute_run(run_id):
     """Run one live scan and publish it. Never raises; failures are recorded."""
+    with price_turn(lambda message: _beat(run_id, message)):
+        _execute_run(run_id)
+
+
+def _execute_run(run_id):
     try:
         conn = get_db()
         try:
@@ -371,6 +399,13 @@ def _run_view(row, now):
     }
 
 
+def _rank_by_rs(rows):
+    """rs_rank: 1 = the strongest RS among the hits shown; None without an RS reading."""
+    rated = sorted((r['current_rs'] for r in rows if r.get('current_rs') is not None), reverse=True)
+    for r in rows:
+        r['rs_rank'] = rated.index(r['current_rs']) + 1 if r.get('current_rs') is not None else None
+
+
 def _classify(rows, tracker, funds):
     """Attach category, fund badges and section to each hit, from CURRENT data."""
     sections = {name: [] for name in SECTION_ORDER}
@@ -461,6 +496,10 @@ def state(public=False):
                 'SELECT symbol, ath_profit, idx_type FROM profit_tracker WHERE user_id = ?', (owner,))}
         funds = holdings_by_symbol(conn)
         sections = _classify(rows, tracker, funds)
+        _rank_by_rs(rows)
+        futures = set(get_futures(conn))
+        for r in rows:
+            r['futures'] = r['symbol'] in futures
         # NSE's industry for each hit (from the uploaded list), and where today's hits cluster.
         industries = get_tm_industries(conn) if tm else {}
         by_industry = {}
@@ -511,6 +550,8 @@ def state(public=False):
                 'go_fund': len(sections['go_fund']),
                 'go_prop': len(sections['go_prop']),
                 'held': sum(1 for r in rows if r.get('funds')),
+                # None until a futures list exists, so the page doesn't show a count of nothing
+                'futures': sum(1 for r in rows if r['futures']) if futures else None,
                 'fno': sum(1 for r in rows if r.get('fno')),
                 'go': sum(1 for r in rows if r.get('trigger') == 'GO'),
                 'closing_above': sum(1 for r in rows if r.get('close_gt_ath') == 'Y'),

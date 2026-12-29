@@ -5,6 +5,7 @@ nothing (cheaply) when nothing is.
     07:30 every day        refresh profit history from the profit feed, then
                            apply the Dual verdicts to Profit Manager
     08:00 every day        Exit Radar refresh (previous session's close)
+    09:15-16:15 weekdays   Exit Radar on today's prices, every 15 minutes
     08:30 weekdays         morning baseline job
     09:15-16:15 weekdays   live scan every 15 minutes
     after each scan/radar  stock cards for the hits / the holdings
@@ -71,7 +72,6 @@ def tick(trigger='schedule'):
             # The refresh holds the EOD lock and rewrites profit_history, which
             # the radar and the scan read: everything else waits for the next tick.
             return out
-    out['radar'] = 'started' if radar.maybe_auto_run('tick' if trigger == 'schedule' else 'view') else 'not due'
     if morning:
         out['morning'] = 'started' if baselines.start_morning_job(trigger) else 'busy'
     if trigger == 'schedule':
@@ -80,6 +80,8 @@ def tick(trigger='schedule'):
             out['scan'] = f'started run {run_id}' if run_id else reason
     else:
         out['scan'] = 'started' if engine.maybe_auto_run() else 'not due'
+    # After the scan, so in market hours the radar waits its turn behind it.
+    out['radar'] = 'started' if radar.maybe_auto_run('tick' if trigger == 'schedule' else 'view') else 'not due'
     if cards_due:
         out['cards'] = 'started' if start_cards() else 'busy'
     return out
@@ -104,7 +106,12 @@ def start_cards():
     t = _cards_thread['t']
     if t and t.is_alive():
         return False
-    t = threading.Thread(target=card.build_due, daemon=True, name='live-cards')
+
+    def work():
+        with engine.price_turn(lambda message: None):     # not while a scan or radar is downloading
+            card.build_due()
+
+    t = threading.Thread(target=work, daemon=True, name='live-cards')
     _cards_thread['t'] = t
     t.start()
     return True
