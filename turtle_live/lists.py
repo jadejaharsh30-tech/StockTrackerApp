@@ -19,14 +19,16 @@ Every upload is two-step: the file is parsed and previewed, and nothing is
 written until the user confirms. The parsed list goes back to the browser and is
 posted again on confirm, so an abandoned preview leaves no state behind.
 """
+import io
 import math
 import re
 import sqlite3
 from datetime import datetime
 
 import pandas as pd
-from flask import jsonify, render_template, request
+from flask import abort, jsonify, render_template, request, send_file
 from flask_login import current_user
+from openpyxl import Workbook
 
 from . import bp
 from .access import admin_required, is_admin
@@ -488,6 +490,43 @@ def lists_page():
                            tm_name=TM_NAME, futures=futures,
                            # Only once there is an F&O list to check against.
                            futures_not_fno=[s for s in futures if s not in set(fno)] if fno else [])
+
+
+# Example uploads linked from How it works, in the exact shape each parser reads.
+# This repo is public: large, well-known names only, never the funds' own holdings.
+EXAMPLES = {
+    'funds': ('Example_Fund_Stocks.xlsx', {'WM': ['Stock', 'RELIANCE', 'TCS', 'CASH'],
+                                           'GM': ['Stock', 'INFY', 'GOLDBEES', 'CASH'],
+                                           'PM': ['Stock', 'RELIANCE', 'ITC', 'CASH']}),
+    'fno': ('Example_FNO_Stocks.xlsx', {'Sheet1': ['Symbols', 'RELIANCE', 'TCS', 'INFY', 'ITC']}),
+    'tm': ('Example_Nifty_Total_Market.csv',
+           'Company Name,Industry,Symbol,ISIN Code\r\n'
+           'Infosys Ltd.,Information Technology,INFY,INE009A01021\r\n'
+           'ITC Ltd.,Fast Moving Consumer Goods,ITC,INE154A01025\r\n'
+           'Reliance Industries Ltd.,Oil Gas & Consumable Fuels,RELIANCE,INE002A01018\r\n'
+           'Tata Consultancy Services Ltd.,Information Technology,TCS,INE467B01029\r\n'),
+}
+
+
+@bp.route('/lists/example/<name>')
+@admin_required
+def list_example(name):
+    if name not in EXAMPLES:
+        abort(404)
+    filename, content = EXAMPLES[name]
+    if isinstance(content, str):
+        out = io.BytesIO(content.encode())
+    else:
+        book = Workbook()
+        book.remove(book.active)
+        for title, column in content.items():
+            sheet = book.create_sheet(title)
+            for cell in column:
+                sheet.append([cell])
+        out = io.BytesIO()
+        book.save(out)
+        out.seek(0)
+    return send_file(out, as_attachment=True, download_name=filename)
 
 
 @bp.route('/lists/futures', methods=['POST'])

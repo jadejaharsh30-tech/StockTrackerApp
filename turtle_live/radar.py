@@ -317,6 +317,7 @@ def _execute_run(run_id):
             kinds = holding_kinds(conn)
             live = bool(conn.execute('SELECT live FROM radar_runs WHERE id = ?', (run_id,)).fetchone()['live'])
             prior = _prior_highs(conn) if live else {}
+            typed = typed_supertrends(conn)
         finally:
             conn.close()
         symbols = sorted(kinds)
@@ -357,7 +358,8 @@ def _execute_run(run_id):
         profit = profit_info([s for s in symbols if kinds[s] == 'stock'])
 
         rows = [compute_symbol(s, kinds[s], frames.get(s), nifty, profit.get(s), missing_special.get(s),
-                               prior=prior.get(s), open_day=today if live else None) for s in symbols]
+                               prior=prior.get(s), open_day=today if live else None, typed=typed.get(s))
+                for s in symbols]
         missing = [r['symbol'] for r in rows if r.get('error')]
         if missing:
             notes.append(f"no prices for {', '.join(missing)}")
@@ -488,13 +490,34 @@ def _continue_from(prior, dates, close):
     return dict(prior, **{k: prior[k] * ratio for k in ('ref', 'low', 'touch') if prior.get(k)})
 
 
-def compute_symbol(symbol, kind, frame, nifty, profit, special_missing=None, prior=None, open_day=None):
+def _own_supertrend(typed, dates, high, low, close):
+    """
+    Today's reading of a Supertrend value typed on the radar: the line started
+    at that value on the bar it was typed for, moved by the indicator's own
+    rules since. None if this frame doesn't reach back to that bar.
+    """
+    start = next((i for i in range(len(dates) - 1, -1, -1) if dates[i] <= typed['session']), None)
+    if start is None or start < ST_PERIOD:
+        return None
+    value = typed['value']
+    if typed.get('ref_session') in dates and typed.get('ref_close'):     # restated after a split or bonus
+        ratio = close[dates.index(typed['ref_session'])] / typed['ref_close']
+        value = value if abs(ratio - 1) < 0.005 else value * ratio
+    line, direction = supertrend(high, low, close, ST_FACTOR, ST_PERIOD, start=(start, value, typed['dir']))
+    flipped = next((i for i in range(len(close) - 1, start, -1) if direction[i] != direction[i - 1]), None)
+    return {'set_at': typed['set_at'], 'line': round(line[-1], 2), 'dir': direction[-1],
+            'since': dates[flipped] if flipped is not None else None}
+
+
+def compute_symbol(symbol, kind, frame, nifty, profit, special_missing=None, prior=None, open_day=None,
+                   typed=None):
     """
     One holding's readings from its daily bars. Pure: no I/O.
 
     `prior` is the all-time-high state of the last settled run, for a frame too
     short to hold the high itself. `open_day` is today in a live run: its bar
     counts for the readings but not for the state carried on in row['ath'].
+    `typed` is a Supertrend value set by hand (typed_supertrends).
     """
     row = {'symbol': symbol, 'kind': kind}
     if special_missing:
@@ -518,6 +541,9 @@ def compute_symbol(symbol, kind, frame, nifty, profit, special_missing=None, pri
         flipped = next((i for i in range(len(direction) - 1, ST_PERIOD - 1, -1)
                         if direction[i] != direction[i - 1]), None)
         row['st_since'] = dates[flipped] if flipped is not None else None
+        own = _own_supertrend(typed, dates, high, low, close) if typed else None
+        if own:
+            row['st_own'] = own
     pivots = zigzag(high, low, ZZ_DEVIATION, ZZ_DEPTH)
     settled = len(close) - 1 if dates[-1] == open_day else len(close)
     if settled:
@@ -542,6 +568,11 @@ def compute_symbol(symbol, kind, frame, nifty, profit, special_missing=None, pri
     return row
 
 
+def _side(price, line):
+    """-1 (positive) with the price at or above the Supertrend line, else 1 (negative)."""
+    return -1 if price >= line else 1
+
+
 def _computed(row, field):
     return row.get('st_dir') if field == 'supertrend' else row.get('swing_low')
 
@@ -558,6 +589,12 @@ def _publish(run_id, rows, session, notes, live=False):
         active = [] if live else conn.execute("SELECT * FROM radar_overrides WHERE status = 'active'").fetchall()
         for o in active:
             row = by_symbol.get(o['symbol'])
+            if o['seed']:       # a Supertrend value: over once the app's own line is the same
+                own = (row or {}).get('st_own')
+                if own and own['set_at'] == o['set_at'] and (own['line'], own['dir']) == (row['supertrend'], row['st_dir']):
+                    conn.execute('DELETE FROM radar_overrides WHERE symbol = ? AND field = ?',
+                                 (o['symbol'], o['field']))
+                continue
             new = _computed(row, o['field']) if row and not row.get('error') else None
             if new is None:
                 continue        # no fresh reading: the override stays
@@ -604,6 +641,13 @@ def latest_reading(conn, symbol):
     return json.loads(row['data']) if row else None
 
 
+def typed_supertrends(conn):
+    """{symbol: the Supertrend value typed for it and the bar it starts on}."""
+    return {o['symbol']: dict(json.loads(o['seed']), value=o['value'], set_at=o['set_at'])
+            for o in conn.execute("SELECT * FROM radar_overrides WHERE field = 'supertrend' "
+                                  "AND status = 'active' AND seed IS NOT NULL")}
+
+
 def set_override(conn, symbol, field, value, user):
     """Set (value) or remove (value None) an override. Returns an error string or None."""
     if field not in FIELDS:
@@ -616,17 +660,22 @@ def set_override(conn, symbol, field, value, user):
         value = float(value)
     except (TypeError, ValueError):
         return 'Not a number.'
-    if field == 'supertrend' and value not in (-1.0, 1.0):
-        return 'Supertrend must be positive (-1) or negative (1).'
-    if field == 'swing_low' and not value > 0:
-        return 'The swing low must be a positive price.'
+    if not 0 < value < float('inf'):
+        return f"The {'Supertrend' if field == 'supertrend' else 'swing low'} must be a positive price."
     reading = latest_reading(conn, symbol)
     if reading is None or reading.get('error'):
         return 'No reading for this symbol yet; refresh first.'
+    seed = None
+    if field == 'supertrend':
+        price, settled = reading['close'], reading.get('ath') or {}
+        if not price / 3 <= value <= price * 3:
+            return f'{value:g} is too far from the price ({price:g}).'
+        seed = json.dumps({'session': reading['session'], 'dir': _side(price, value),
+                           'ref_session': settled.get('session'), 'ref_close': settled.get('close')})
     conn.execute(
-        'INSERT OR REPLACE INTO radar_overrides (symbol, field, value, basis, set_at, set_by, status) '
-        "VALUES (?, ?, ?, ?, ?, ?, 'active')",
-        (symbol, field, value, _computed(reading, field), clock.fmt(clock.now_ist()), user))
+        'INSERT OR REPLACE INTO radar_overrides (symbol, field, value, basis, set_at, set_by, status, seed) '
+        "VALUES (?, ?, ?, ?, ?, ?, 'active', ?)",
+        (symbol, field, value, _computed(reading, field), clock.fmt(clock.now_ist()), user, seed))
     conn.commit()
     return None
 
@@ -642,14 +691,26 @@ def score_row(row, overrides):
     out = dict(row)
     ov_st = overrides.get((sym, 'supertrend'))
     ov_sl = overrides.get((sym, 'swing_low'))
-    st_dir = ov_st['value'] if ov_st and ov_st['status'] == 'active' else row.get('st_dir')
     swing_low = ov_sl['value'] if ov_sl and ov_sl['status'] == 'active' else row.get('swing_low')
     close = row.get('close')
+    st_line, st_dir, st_since = row.get('supertrend'), row.get('st_dir'), row.get('st_since')
+    if ov_st and ov_st['status'] == 'active':
+        own = row.get('st_own') or {}
+        if not ov_st.get('seed'):                       # an older override: the rating alone
+            st_dir, st_since = ov_st['value'], None
+        elif own.get('set_at') == ov_st['set_at']:      # trailed by the latest run
+            st_line, st_dir, st_since = own['line'], own['dir'], own['since']
+        elif close is not None:                         # typed since that run
+            st_line, st_dir, st_since = ov_st['value'], _side(close, ov_st['value']), None
+    out['st_eff'], out['st_since_eff'] = st_line, st_since
     out['st_dir_eff'] = int(st_dir) if st_dir is not None else None
     out['swing_low_eff'] = swing_low
     out['swing_pct'] = (round((close / swing_low - 1) * 100, 2)
                         if close is not None and swing_low else None)
-    out['overrides'] = {f: dict(overrides[(sym, f)]) for f in FIELDS if (sym, f) in overrides}
+    out['overrides'] = {f: {k: v for k, v in overrides[(sym, f)].items() if k != 'seed'}
+                        for f in FIELDS if (sym, f) in overrides}
+    if ov_st:
+        out['overrides']['supertrend']['trails'] = bool(ov_st.get('seed'))
 
     scores = {}
     if row['kind'] == 'stock':
