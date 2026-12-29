@@ -133,6 +133,7 @@
         const held = (r.funds || []).length > 0;
         let stock = `<a class="tk" href="${STOCK_BASE}/${encodeURIComponent(r.symbol)}">${esc(r.symbol)}</a>`;
         for (const f of (r.funds || [])) stock += `<span class="lv-fb ${esc(f)}" title="Held in ${esc(f)}">${esc(f)}</span>`;
+        if (r.ra) stock += '<span class="lv-fb RA" title="Reallocation: held by a fund, Closing and ATH RS both ✓">RA</span>';
         if (r.futures) stock += '<span class="lv-fb FUT" title="Held in futures">FUT</span>';
         if (r.fno) stock += '<span class="lv-fb FNO" title="F&O stock">F&amp;O</span>';
         if (r.is_new) stock += `<span class="lv-fb NEW" title="New since ${esc(sinceAt)}">new</span>`;
@@ -162,6 +163,7 @@
     function phoneCard(r) {
         let badges = '';
         for (const f of (r.funds || [])) badges += `<span class="lv-fb ${esc(f)}">${esc(f)}</span>`;
+        if (r.ra) badges += '<span class="lv-fb RA">RA</span>';
         if (r.futures) badges += '<span class="lv-fb FUT">FUT</span>';
         if (r.fno) badges += '<span class="lv-fb FNO">F&amp;O</span>';
         if (r.is_new) badges += '<span class="lv-fb NEW">new</span>';

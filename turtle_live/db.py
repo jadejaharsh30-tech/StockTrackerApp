@@ -135,10 +135,13 @@ CREATE TABLE IF NOT EXISTS radar_results (
     PRIMARY KEY (run_id, symbol)
 );
 
--- Hand overrides of the Supertrend rating (value -1 up / 1 down) or the swing
--- low (a price). `basis` is the computed value when the override was set: once
--- a refresh computes something else, the override is dropped ('reverted') and
--- the row stays as a re-check flag until someone dismisses it.
+-- Hand overrides, both prices. A swing low is dropped ('reverted') once a
+-- refresh computes something other than `basis`, the computed value when it was
+-- set, and the row stays as a re-check flag until someone dismisses it. A
+-- Supertrend value carries on from the bar in `seed` (JSON: session, dir, and the
+-- last settled close to spot a split) and is deleted once the app's own line is
+-- the same. Before 29 Dec 2026 a Supertrend override was only a rating (-1 up /
+-- 1 down, no seed); those still work, dropped as a swing low is.
 CREATE TABLE IF NOT EXISTS radar_overrides (
     symbol      TEXT NOT NULL,
     field       TEXT NOT NULL,    -- 'supertrend' | 'swing_low'
@@ -149,6 +152,7 @@ CREATE TABLE IF NOT EXISTS radar_overrides (
     status      TEXT NOT NULL DEFAULT 'active',   -- 'active' | 'reverted'
     reverted_at TEXT,
     new_basis   REAL,
+    seed        TEXT,
     PRIMARY KEY (symbol, field)
 );
 
@@ -227,6 +231,9 @@ def ensure_tables(conn=None):
         # radar_runs started with daily refreshes only.
         if 'live' not in {r[1] for r in conn.execute('PRAGMA table_info(radar_runs)')}:
             conn.execute('ALTER TABLE radar_runs ADD COLUMN live INTEGER')
+        # radar_overrides started without a Supertrend value's starting bar.
+        if 'seed' not in {r[1] for r in conn.execute('PRAGMA table_info(radar_overrides)')}:
+            conn.execute('ALTER TABLE radar_overrides ADD COLUMN seed TEXT')
         # tm_symbols started without the industry column.
         if 'industry' not in {r[1] for r in conn.execute('PRAGMA table_info(tm_symbols)')}:
             conn.execute('ALTER TABLE tm_symbols ADD COLUMN industry TEXT')

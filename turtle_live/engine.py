@@ -412,6 +412,8 @@ def _classify(rows, tracker, funds):
     for row in rows:
         sym = row['symbol']
         row['funds'] = funds.get(sym, [])
+        # Reallocation: already held by a fund, closing above its ATH with RS at its high.
+        row['ra'] = bool(row['funds']) and row.get('close_gt_ath') == 'Y' and row.get('ath_outperformance') == 'Y'
         if sym in tracker:
             pm_profit, idx_type = tracker[sym]
             category, reason = get_investment_category(row.get('ath_outperformance'), pm_profit, idx_type)

@@ -10,6 +10,16 @@
     .how table { border-collapse: collapse; font-size: 0.88rem; margin: 4px 0 8px; width: 100%; }
     .how th, .how td { text-align: left; padding: 6px 12px 6px 0; border-bottom: 1px solid var(--border-color); vertical-align: top; }
     .how td:first-child { font-weight: 600; white-space: nowrap; width: 1%; }
+    .how .src th { background: none; color: var(--text-muted); font-weight: 600; font-size: 0.78rem; text-transform: none; }
+    .how a { color: inherit; }
+    @media (max-width: 700px) {
+        .how .src th { display: none; }
+        .how .src tr { display: block; padding: 8px 0; border-bottom: 1px solid var(--border-color); }
+        .how .src tr:first-child { display: none; }
+        .how .src td { display: block; width: auto; border: 0; padding: 1px 0; }
+        .how .src td:nth-child(3)::before { content: "Update: "; color: var(--text-muted); }
+        .how .src td:nth-child(4)::before { content: "Example: "; color: var(--text-muted); }
+    }
 </style>
 {% if public %}
 <div class="public-bar"><span><b>Turtle Wealth</b></span><span>Read-only</span></div>
@@ -31,6 +41,7 @@
     <tr><td>ATH Qtr</td><td>Latest quarter's profit at its ATH</td></tr>
     <tr><td>GO</td><td>FUND (RS + profit at ATH), PROP (RS + F&amp;O) or both, on a green candle closing above the ATH</td></tr>
     <tr><td>Amber row</td><td>Held by one of our funds</td></tr>
+    <tr><td>RA</td><td>Reallocation: held by one of our funds, with Closing and ATH RS both ✓</td></tr>
     <tr><td>Violet row</td><td>Held in futures only (Fund &amp; F&amp;O Lists); FUT marks every futures stock</td></tr>
 </table>
 <p>Only today's candles count. After 15:30 the close is provisional; the EOD scan stays the record. Baselines and EOD results are never changed.</p>
@@ -45,7 +56,7 @@
     <tr><td>Rank</td><td>Lowest score first, then weakest RS</td></tr>
 </table>
 <p>ETFs score out of 2; cash isn't scored; RS is shown, not scored. Supertrend and Zig Zag match TradingView bar for bar; Muhurat candles are added from TradingView.
-    {% if can_edit %}Click a Supertrend or swing-low value to override it; an override drops itself when the computed value changes.{% endif %}</p>
+    {% if can_edit %}Click a Supertrend or swing-low value to type your own. A Supertrend value is positive while the price is at or above it, then moves on each day by the Supertrend's own rules, and ends once the app's own line matches it. A swing low drops itself when the computed one changes.{% endif %}</p>
 
 <h3>🔎 Stock Detail</h3>
 <p>The four ATH checks, the radar's checks for a holding, the Fundamental Analysis 4-pillar score out of 100 (Growth 30, Quality 25, Value 20, Technical 25) and charts.
@@ -55,6 +66,18 @@
 <p>The weekly WM / GM / PM dashboard, read from the three Google Sheets. A stock's alpha = (return − BSE 500 PRI) × allocation.
     A Weekly snapshot is saved every Friday and a Monthly one on the month's last weekday{% if not public %}; more can be saved,
     backdated, replaced or deleted in 📓 Ledger{% endif %}.</p>
+
+{% if can_edit %}
+<h3 id="lists">📋 Fund &amp; F&amp;O Lists</h3>
+<p>Four lists, kept by hand on the <a href="{{ url_for('live.lists_page') }}">Fund &amp; F&amp;O Lists</a> page. Each new one replaces the last.</p>
+<table class="src">
+    <tr><th>List</th><th>Where it comes from</th><th>Update</th><th>Example</th></tr>
+    <tr><td>Fund holdings</td><td>Your own Excel: one sheet each for WM, GM and PM, symbols in column A</td><td>When a fund buys or sells</td><td><a href="{{ url_for('live.list_example', name='funds') }}">Download .xlsx</a></td></tr>
+    <tr><td>F&amp;O stocks</td><td>Your own Excel: symbols in column A</td><td>Monthly (reminder after 30 days)</td><td><a href="{{ url_for('live.list_example', name='fno') }}">Download .xlsx</a></td></tr>
+    <tr><td>Nifty Total Market</td><td>NSE's file as it comes: <a href="https://www.nseindia.com/products-services/indices-nifty-total-market-index" target="_blank" rel="noopener">Nifty Total Market page</a> → Download List (.csv)</td><td>After the last working day of March and September, and after a merger or demerger</td><td><a href="{{ url_for('live.list_example', name='tm') }}">Download .csv</a></td></tr>
+    <tr><td>Futures held</td><td>Typed by hand, symbols separated by commas</td><td>When a futures position opens or closes</td><td>–</td></tr>
+</table>
+{% endif %}
 
 <h3>Schedule (IST)</h3>
 <table>

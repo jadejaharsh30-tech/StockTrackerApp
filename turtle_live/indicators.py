@@ -47,10 +47,15 @@ def rma(values, length):
     return out
 
 
-def supertrend(high, low, close, factor=4.0, atr_period=15):
+def supertrend(high, low, close, factor=4.0, atr_period=15, start=None):
     """
     Returns (supertrend, direction) lists, raw like Pine's: direction is 1 and
     supertrend 0 or None until the ATR has `atr_period` bars. direction -1 = up.
+
+    `start` (bar, value, direction) puts the line at `value` on that bar, as the
+    support of an uptrend (-1) or the resistance of a downtrend (1), and goes on
+    from there by the same rules: a value typed by hand then trails and flips
+    just as the indicator's own would.
     """
     n = len(close)
     atr = rma(true_range(high, low, close), atr_period)
@@ -71,7 +76,14 @@ def supertrend(high, low, close, factor=4.0, atr_period=15):
             lower = p_lower
         if not ((upper is not None and upper < p_upper) or (c1 is not None and c1 > p_upper)):
             upper = p_upper
-        if i == 0 or atr[i - 1] is None:
+        if start and i == start[0]:
+            if start[2] == -1:
+                lower = start[1]
+                direction = 1 if close[i] < lower else -1
+            else:
+                upper = start[1]
+                direction = -1 if close[i] > upper else 1
+        elif i == 0 or atr[i - 1] is None:
             direction = 1
         elif prev_st is not None and prev_st == p_upper:
             direction = -1 if (upper is not None and close[i] > upper) else 1

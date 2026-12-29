@@ -96,6 +96,20 @@ def check_muhurat_fill():
     return ok
 
 
+def check_typed_value(name, d):
+    """
+    A Supertrend value typed on the radar: TradingView's own value, typed on any
+    bar, must go on exactly as TradingView's line did on every later bar.
+    """
+    n, bad = len(d['t']), 0
+    typed_on = range(16, n, 7)
+    for s in typed_on:
+        st, direction = supertrend(d['h'], d['l'], d['c'], 4.0, 15, start=(s, d['TV_S'][s], d['TV_D'][s]))
+        bad += any(abs(st[i] - d['TV_S'][i]) > 0.0021 or direction[i] != d['TV_D'][i] for i in range(s, n))
+    print(f'{name}: value typed on {len(typed_on)} different bars, {bad} went on differently')
+    return not bad
+
+
 def check_ath_rule():
     """
     The Exit Radar's swing low on LENSKART in autumn 2026, the case the rule was
@@ -118,6 +132,7 @@ def check_ath_rule():
 
 if __name__ == '__main__':
     ok = all([check(name, d) for name, d in CASES.items()])
+    ok = all([check_typed_value(name, d) for name, d in CASES.items()]) and ok
     ok = check_muhurat_fill() and ok
     ok = check_ath_rule() and ok
     print('Matches TradingView bar for bar.' if ok else 'DIFFERS FROM TRADINGVIEW.')

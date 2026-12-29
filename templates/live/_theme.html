@@ -14,7 +14,7 @@
 #}
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Newsreader:opsz,wght@6..72,600;6..72,700&display=swap">
 <style>
-    .live-page {
+    .live-page, .lv-pop-menu {          /* the radar's box is attached to <body> */
         --card-bg: var(--white-color);
         --border-color: hsl(214, 25%, 87%);
         --text-color: hsl(222, 35%, 18%);
@@ -34,7 +34,7 @@
         --warn: #a16207; --warn-bg: rgba(234, 179, 8, 0.14);
         color: var(--text-color);
     }
-    [data-theme="dark"] .live-page {
+    [data-theme="dark"] .live-page, [data-theme="dark"] .lv-pop-menu {
         --border-color: hsl(217, 20%, 27%);
         --text-color: hsl(215, 25%, 90%);
         --text-muted: hsl(215, 15%, 66%);
@@ -91,6 +91,7 @@
     .lv-fb.WM { background: #991b1b; } .lv-fb.GM { background: #166534; } .lv-fb.PM { background: #334155; }
     .lv-fb.FNO { background: none; color: var(--text-muted); border: 1px solid currentColor; font-weight: 600; }
     .lv-fb.FUT { background: #7c3aed; }
+    .lv-fb.RA { background: #0e7490; }
     .lv-fb.ETF { background: none; color: var(--text-muted); border: 1px solid currentColor; font-weight: 600; }
 
     /* search expand (logged in) */
@@ -182,7 +183,9 @@
     .lv-pop-menu.on { transform: none; opacity: 1; }
     .lv-pop-menu .row { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; align-items: center; }
     .lv-pop-menu input { width: 110px; padding: 4px 6px; border-radius: 6px; border: 1px solid var(--border-color);
-                         background: var(--bg-color); color: var(--text-color); }
+                         background: var(--hover-bg); color: var(--text-color); }
+    .lv-pop-menu .muted { color: var(--text-muted); }
+    .lv-pop-menu .up { color: var(--ok); } .lv-pop-menu .dn { color: var(--bad); }
 
     /* moving between Turtle Live pages: the band stays, the active tab glides */
     @view-transition { navigation: auto; }

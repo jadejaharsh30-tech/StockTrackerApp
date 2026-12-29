@@ -1175,13 +1175,25 @@ holding is bought within 90 days of a Muhurat session. Fetching values from Trad
 the app: there is no public API, PythonAnywhere's free plan only reaches
 whitelisted hosts, and the unofficial scrapers break TradingView's terms.
 
-**Overrides** (`radar_overrides`, admin account only, click the cell): the Supertrend
-rating (Positive/Negative) or the swing-low price, recorded with the date, the
-user and the computed value at the time (`basis`). It applies wherever the
-stock is held. When a settled refresh computes a different value than `basis` (the
-rating flips, or the level moves) the override is dropped
-(`status = 'reverted'`) and the cell is outlined for a re-check until someone
-dismisses it. The public page hides who set an override.
+**Overrides** (`radar_overrides`, admin account only, click the cell): a Supertrend
+value or a swing-low price, recorded with the date and the user. It applies
+wherever the stock is held. The public page hides who set an override.
+- **Swing low**: when a settled refresh computes a different level than the one
+  at the time (`basis`), the override is dropped (`status = 'reverted'`) and the
+  cell is outlined for a re-check until someone dismisses it.
+- **Supertrend** (a value since 29 Dec 2026): positive while the price is at or
+  above it, negative below. A real Supertrend moves most days, so the value isn't
+  left as typed: `seed` stores the bar it was typed on, and every run starts the
+  line there (`indicators.supertrend(start=…)`) and moves it by ta.supertrend's own
+  rules (`_own_supertrend`, stored as `st_own` in the reading; scaled after a
+  split). It needs no re-check: a settled run deletes it once the app's own line
+  and rating are the same. Values over 3 times or under a third of the price are
+  refused. TradingView's own value typed on any bar goes on exactly as
+  TradingView's line does (`check_typed_value` in the TradingView test); in a
+  simulation of a wrong app line, a value left as typed was on the wrong side on
+  30% of later days, a moving one on 1%.
+  Ratings (Positive/Negative) set before that date have no `seed` and keep the old
+  rule: dropped when the computed rating flips.
 
 ### 8.6 Stock Detail (Phase 4, built)
 Page `/live/stock/<SYMBOL>` (Live → 🔎 Stock Detail, and a tab on the logged-in

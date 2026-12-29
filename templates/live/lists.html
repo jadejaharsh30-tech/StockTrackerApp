@@ -64,6 +64,7 @@
         </div>
         <div class="upload-row">
             <input type="file" id="fundsFile" accept=".xlsx,.xlsm,.xls">
+            <a class="legend" style="margin: 0;" href="{{ url_for('live.list_example', name='funds') }}">Example</a>
             <button class="edit-btn" onclick="previewFunds()">Read file</button>
         </div>
         <div class="preview" id="fundsPreview"></div>
@@ -120,6 +121,7 @@
         </div>
         <div class="upload-row">
             <input type="file" id="fnoFile" accept=".xlsx,.xlsm,.xls,.csv">
+            <a class="legend" style="margin: 0;" href="{{ url_for('live.list_example', name='fno') }}">Example</a>
             <button class="edit-btn" onclick="previewFno()">Read file</button>
         </div>
         <div class="preview" id="fnoPreview"></div>
@@ -167,6 +169,7 @@
         </div>
         <div class="upload-row">
             <input type="file" id="tmFile" accept=".xlsx,.xlsm,.xls,.csv">
+            <a class="legend" style="margin: 0;" href="{{ url_for('live.list_example', name='tm') }}">Example</a>
             <button class="edit-btn" onclick="previewTm()">Read file</button>
         </div>
         <div class="preview" id="tmPreview"></div>
